@@ -1,0 +1,137 @@
+<div id="app" data-pane="left">
+
+  <!-- ===== 홈 (대시보드) ===== -->
+  <div class="view view-left active" id="view-home">
+    <div class="scroll">
+      <header class="page-header">
+        <div>
+          <div class="page-sub" id="home-date"></div>
+          <h1 class="page-title">업무기록</h1>
+        </div>
+        <div class="header-actions">
+          <button class="icon-btn" id="btn-home-search" aria-label="검색">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+          </button>
+          <button class="icon-btn" id="btn-settings" aria-label="연결 설정">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+          </button>
+        </div>
+      </header>
+      <div class="home-body" id="home-body">
+        <div class="empty-state">불러오는 중...</div>
+      </div>
+    </div>
+    <button class="fab" data-action="new-task">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+      새 업무
+    </button>
+    <nav class="navbar">
+      <button class="active" data-tab="home">
+        <span class="nav-ind"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg></span>홈
+      </button>
+      <button data-tab="tasks">
+        <span class="nav-ind"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span>업무
+      </button>
+    </nav>
+  </div>
+
+  <!-- ===== 업무 목록 ===== -->
+  <div class="view view-left" id="view-tasks">
+    <div class="scroll">
+      <header class="page-header column">
+        <h1 class="page-title">업무</h1>
+        <label class="search-bar">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+          <input id="search-input" type="text" placeholder="업무 검색" aria-label="업무 검색">
+        </label>
+      </header>
+      <div class="filter-area">
+        <div class="chip-row" id="status-chips"></div>
+        <div class="chip-row">
+          <button class="chip dropdown" id="btn-filter-project"><span id="filter-project-label">프로젝트: 전체</span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+          <button class="chip dropdown" id="btn-filter-period"><span id="filter-period-label">기간</span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+          <button class="chip" id="btn-filter-important">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V4a1 1 0 0 1 1-1h11l-1.5 5L16 13H5"/></svg>중요</button>
+        </div>
+      </div>
+      <div class="task-list" id="task-list"></div>
+    </div>
+    <button class="fab" data-action="new-task">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+      새 업무
+    </button>
+    <nav class="navbar">
+      <button data-tab="home">
+        <span class="nav-ind"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg></span>홈
+      </button>
+      <button class="active" data-tab="tasks">
+        <span class="nav-ind"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span>업무
+      </button>
+    </nav>
+  </div>
+
+  <!-- ===== 업무 상세 ===== -->
+  <div class="view view-right" id="view-detail">
+    <div class="topbar">
+      <button class="icon-btn" id="btn-detail-back" aria-label="뒤로">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+      </button>
+      <div class="topbar-title">업무 상세</div>
+      <button class="icon-btn" id="btn-detail-edit" aria-label="수정">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      </button>
+    </div>
+    <div class="scroll">
+      <div class="detail-wrap" id="detail-content"></div>
+    </div>
+  </div>
+
+  <!-- ===== 새 업무 / 수정 ===== -->
+  <div class="view view-right" id="view-input">
+    <div class="topbar">
+      <button class="icon-btn" id="btn-input-back" aria-label="닫기">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+      <div class="topbar-title" id="input-title-bar">새 업무</div>
+    </div>
+    <div class="scroll">
+      <div class="form-wrap">
+        <div class="field field-wide" id="field-status">
+          <span class="field-label">상태</span>
+          <div class="segmented" id="input-status" role="group" aria-label="상태"></div>
+          <div class="field-hint" id="input-status-hint"></div>
+        </div>
+        <div class="date-pair field-wide">
+        <label class="field">
+          <span class="field-label">날짜</span>
+          <input type="date" id="input-date" class="text-field">
+        </label>
+        <label class="field" id="field-due">
+          <span class="field-label">마감일 <span class="optional">(선택)</span></span>
+          <input type="date" id="input-due" class="text-field">
+        </label>
+        </div>
+        <div class="field field-wide">
+          <span class="field-label">프로젝트</span>
+          <button class="text-field select" id="input-project" data-value="">
+            <span id="input-project-label" class="placeholder">선택해주세요</span>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+        </div>
+        <label class="field field-wide">
+          <span class="field-label">업무 타이틀</span>
+          <input type="text" id="input-title" class="text-field" placeholder="업무를 한 줄로 요약해주세요">
+        </label>
+        <label class="field field-wide">
+          <span class="field-label">업무 내용</span>
+          <textarea id="input-detail" class="text-field main"></textarea>
+        </label>
+        <label class="field field-wide accent-wait" id="field-wait">
+          <span class="field-label">기다리는 대상</span>
+          <input type="text" id="input-wait" class="text-field" placeholder="예: 유니테크 MSDS 회신">
+        </label>
+        <label class="field field-wide accent-done" id="field-result">
+          <span class="field-label">결과</span>
+          <textarea id="input-result" class="text-field short" placeholder="결과를 한 줄로 (예: 재사용 52개 품목 확정)"></textarea>

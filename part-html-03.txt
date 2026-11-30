@@ -1,0 +1,78 @@
+    </label>
+    <div class="dialog-actions spread">
+      <button class="text-btn muted" id="btn-complete-later">나중에 쓰기</button>
+      <div class="btn-row">
+        <button class="text-btn" data-close="complete">취소</button>
+        <button class="filled-btn" id="btn-complete-save">완료</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 사진·동영상 크게보기 + 메모 ===== -->
+  <div class="sheet" id="sheet-photo">
+    <div class="sheet-handle"></div>
+    <div class="sheet-header">
+      <h2 class="sheet-title" id="photo-sheet-title">사진</h2>
+      <button class="icon-btn small" data-close="photo" aria-label="닫기"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="photo-caption-preview" id="photo-caption-preview"><img id="photo-caption-img" src="" alt=""></div>
+    <div class="video-preview" id="photo-caption-video" hidden></div>
+    <div class="field-hint center" id="photo-caption-hint">사진을 누르면 전체화면으로 크게 볼 수 있어요</div>
+    <label class="field">
+      <span class="field-label" id="photo-caption-label">이 사진에 대한 메모 <span class="optional">(선택)</span></span>
+      <textarea id="photo-caption-input" class="text-field short" placeholder="메모를 남겨주세요"></textarea>
+    </label>
+    <div class="dialog-actions spread">
+      <button class="text-btn danger" id="btn-delete-photo">삭제</button>
+      <button class="filled-btn" id="btn-save-photo-caption">저장</button>
+    </div>
+  </div>
+
+  <!-- ===== 사진 전체화면 보기 ===== -->
+  <div class="photo-viewer" id="photo-viewer">
+    <div class="photo-viewer-stage" id="photo-viewer-stage">
+      <img id="photo-viewer-img" src="" alt="" draggable="false">
+    </div>
+    <button class="photo-viewer-close" id="btn-close-photo-viewer" aria-label="닫기">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+    </button>
+    <div class="photo-viewer-hint">두 손가락으로 확대 · 두 번 누르면 확대/원래대로</div>
+  </div>
+
+  <!-- ===== 파일 업로드 진행 ===== -->
+  <div class="upload-overlay" id="upload-overlay">
+    <div class="upload-box">
+      <div class="upload-title" id="upload-title">파일 업로드 중</div>
+      <div class="upload-bar"><div class="upload-bar-fill" id="upload-bar-fill"></div></div>
+      <div class="upload-status" id="upload-status"></div>
+      <div class="field-hint">내용은 이미 저장했어요. 업로드가 끝날 때까지 이 화면을 켜 두세요.</div>
+      <button class="text-btn danger" id="btn-cancel-upload">업로드 취소</button>
+    </div>
+  </div>
+
+
+  <!-- ===== 서버 연결 설정 ===== -->
+  <div class="setup" id="setup" hidden>
+    <div class="setup-box">
+      <div class="setup-icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></div>
+      <h1 class="setup-title">업무기록 연결</h1>
+      <p class="setup-sub" id="setup-sub">Apps Script 웹 앱 주소와 키를 입력하세요.<br>이 기기에만 저장되고 다른 곳으로 보내지 않아요.</p>
+      <label class="field">
+        <span class="field-label">웹 앱 주소</span>
+        <input type="url" id="setup-url" class="text-field" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </label>
+      <label class="field">
+        <span class="field-label">키 (APP_KEY)</span>
+        <input type="password" id="setup-key" class="text-field" placeholder="setupAppKey 실행 로그의 키" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </label>
+      <div class="setup-msg" id="setup-msg" role="alert"></div>
+      <button class="filled-btn wide" id="btn-setup-connect">연결하기</button>
+      <div class="setup-actions" id="setup-extra" hidden>
+        <button class="text-btn" id="btn-setup-cancel">닫기</button>
+        <button class="text-btn danger" id="btn-setup-reset">이 기기에서 연결 해제</button>
+      </div>
+      <p class="setup-hint">아이폰은 홈 화면에 추가한 앱과 Safari가 저장 공간을 따로 써요. 홈 화면 아이콘으로 연 앱에서 입력해주세요.</p>
+    </div>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+</div>

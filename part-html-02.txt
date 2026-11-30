@@ -1,0 +1,149 @@
+          <span class="field-hint">숫자가 들어가면 더 좋아요 (건수, 금액, 기간, 비율)</span>
+        </label>
+        <label class="field field-wide" id="field-note">
+          <span class="field-label">특이사항 <span class="optional">(선택)</span></span>
+          <textarea id="input-note" class="text-field short" placeholder="문제, 변경 사항, 확인할 점"></textarea>
+        </label>
+        <div class="field field-wide" id="field-media">
+          <span class="field-label">사진·동영상·증빙 <span class="optional">(선택)</span></span>
+          <div class="media-grid" id="input-media-grid"></div>
+          <div class="doc-list" id="input-doc-list"></div>
+          <div class="btn-row">
+            <button class="outline-btn" data-pick="media" data-target="input">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>사진·동영상</button>
+            <button class="outline-btn" data-pick="doc" data-target="input">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>증빙 파일</button>
+          </div>
+        </div>
+        <div class="field field-wide switch-row">
+          <span class="switch-label">중요 업무로 표시</span>
+          <button class="switch" id="input-important" role="switch" aria-checked="false" aria-label="중요 업무로 표시"><span></span></button>
+        </div>
+      </div>
+    </div>
+    <div class="bottom-bar">
+      <button class="filled-btn wide" id="btn-save-record">저장하기</button>
+    </div>
+  </div>
+
+  <!-- ===== 아이패드 가로: 업무를 고르기 전 오른쪽 화면 ===== -->
+  <div class="view view-right active" id="view-placeholder">
+    <div class="placeholder-box">
+      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+      <div>왼쪽에서 업무를 선택하거나<br>새 업무 버튼으로 등록하세요</div>
+    </div>
+  </div>
+
+  <input type="file" id="file-media" accept="image/*,video/*" multiple hidden>
+  <input type="file" id="file-doc" accept=".pdf,.xls,.xlsx,.csv,.ppt,.pptx,.doc,.docx,.hwp,.hwpx,.txt,.zip,application/pdf" multiple hidden>
+
+  <div class="backdrop" id="backdrop"></div>
+
+  <!-- ===== 프로젝트 선택 ===== -->
+  <div class="sheet" id="sheet-project">
+    <div class="sheet-handle"></div>
+    <div class="sheet-header">
+      <h2 class="sheet-title">프로젝트</h2>
+      <button class="icon-btn small" data-close="project" aria-label="닫기"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="picker-list" id="project-picker"></div>
+    <div id="project-add-area">
+      <button class="text-btn" id="btn-show-add-project">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>새 프로젝트 추가</button>
+      <div class="add-row" id="add-project-box" hidden>
+        <input type="text" id="new-project-name" class="text-field" placeholder="새 프로젝트 이름">
+        <button class="filled-btn" id="btn-add-project">추가</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 기간 선택 ===== -->
+  <div class="sheet" id="sheet-period">
+    <div class="sheet-handle"></div>
+    <div class="sheet-header column">
+      <h2 class="sheet-title">기간</h2>
+      <div class="field-hint">이 기간에 진행 기록이나 상태 변경이 있었던 업무를 보여줘요</div>
+    </div>
+    <div class="chip-row" id="period-presets">
+      <button class="chip" data-preset="week">이번 주</button>
+      <button class="chip" data-preset="month">이번 달</button>
+      <button class="chip" data-preset="lastmonth">지난 달</button>
+      <button class="chip" data-preset="year">올해</button>
+      <button class="chip" data-preset="all">전체</button>
+    </div>
+    <div class="field">
+      <span class="field-label">직접 선택</span>
+      <div class="range-row">
+        <input type="date" id="period-from" class="text-field">
+        <span>~</span>
+        <input type="date" id="period-to" class="text-field">
+      </div>
+    </div>
+    <div class="dialog-actions spread">
+      <button class="text-btn" id="btn-period-reset">초기화</button>
+      <button class="filled-btn" id="btn-period-apply">적용</button>
+    </div>
+  </div>
+
+  <!-- ===== 진행 기록 추가·수정 ===== -->
+  <div class="sheet" id="sheet-log">
+    <div class="sheet-handle"></div>
+    <div class="sheet-header">
+      <h2 class="sheet-title" id="log-sheet-title">진행 기록 추가</h2>
+      <div class="page-sub" id="log-sheet-date"></div>
+    </div>
+    <label class="field">
+      <span class="field-label">내용</span>
+      <textarea id="log-text" class="text-field main-sm" placeholder="오늘 한 일을 적어주세요"></textarea>
+    </label>
+    <label class="field">
+      <span class="field-label">특이사항 <span class="optional">(선택)</span></span>
+      <textarea id="log-note" class="text-field short" placeholder="문제, 변경 사항, 확인할 점"></textarea>
+    </label>
+    <div class="field" id="log-media-field">
+      <div class="media-grid" id="log-media-grid"></div>
+      <div class="doc-list" id="log-doc-list"></div>
+      <div class="btn-row">
+        <button class="outline-btn" data-pick="media" data-target="log">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>사진·동영상</button>
+        <button class="outline-btn" data-pick="doc" data-target="log">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>증빙 파일</button>
+      </div>
+    </div>
+    <div class="dialog-actions spread">
+      <button class="text-btn danger" id="btn-log-delete" hidden>삭제</button>
+      <span></span>
+      <div class="btn-row">
+        <button class="text-btn" data-close="log">취소</button>
+        <button class="filled-btn" id="btn-log-save">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 대기로 변경 ===== -->
+  <div class="sheet dialog" id="sheet-wait" role="dialog" aria-label="대기로 변경">
+    <div class="dialog-icon wait"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+    <h2 class="dialog-title">무엇을 기다리나요?</h2>
+    <label class="field">
+      <span class="field-label">기다리는 대상</span>
+      <input type="text" id="wait-reason" class="text-field" placeholder="예: 설계부 재사용 파트 회신">
+    </label>
+    <div class="field" id="wait-recent-field">
+      <span class="field-hint">최근 입력한 대상</span>
+      <div class="chip-row" id="wait-recent"></div>
+    </div>
+    <div class="dialog-actions">
+      <button class="text-btn" data-close="wait">취소</button>
+      <button class="filled-btn" id="btn-wait-save">대기로 변경</button>
+    </div>
+  </div>
+
+  <!-- ===== 완료로 변경 ===== -->
+  <div class="sheet dialog" id="sheet-complete" role="dialog" aria-label="완료로 변경">
+    <div class="dialog-icon done"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></div>
+    <h2 class="dialog-title">업무를 완료할까요?</h2>
+    <div class="dialog-sub">결과를 한 줄로 남겨두면<br>인사평가 때 바로 쓸 수 있어요</div>
+    <label class="field">
+      <span class="field-label">결과</span>
+      <textarea id="complete-result" class="text-field short" placeholder="예: 재사용 52개 품목 확정, 무재해 준공"></textarea>
+      <span class="field-hint">숫자가 들어가면 더 좋아요 (건수, 금액, 기간, 비율)</span>
