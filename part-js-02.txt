@@ -1,0 +1,178 @@
+  function todayStr() { return dateStr(new Date()); }
+  function shortDay(s) { return s ? s.slice(5).replace('-', '.') : ''; }
+  function stClass(s) { return 'st-' + String(s || '').replace(/\s/g, ''); }
+  function newToken() { return Date.now() + '-' + Math.random().toString(36).slice(2); }
+
+  function docType(name) {
+    var ext = (/\.([a-z0-9]+)$/i.exec(name || '') || [])[1] || '';
+    ext = ext.toLowerCase();
+    if (ext === 'pdf') return { cls: 'pdf', label: 'PDF' };
+    if (/^(xls|xlsx|csv)$/.test(ext)) return { cls: 'xls', label: ext === 'csv' ? 'CSV' : 'XLS' };
+    if (/^(ppt|pptx)$/.test(ext)) return { cls: 'ppt', label: 'PPT' };
+    if (/^(doc|docx|hwp|hwpx|txt)$/.test(ext)) return { cls: 'doc', label: ext.toUpperCase().slice(0, 4) };
+    return { cls: '', label: (ext || 'FILE').toUpperCase().slice(0, 4) };
+  }
+
+  // ---------- 화면 전환 ----------
+  // 왼쪽(홈·업무)과 오른쪽(상세·입력)은 각자 현재 화면을 기억합니다.
+  // 좁은 화면은 #app 의 data-pane 값에 따라 한쪽만 보이고, 아이패드 가로는 양쪽이 같이 보입니다.
+  var VIEW_SLOT = {
+    'view-home': 'left', 'view-tasks': 'left',
+    'view-detail': 'right', 'view-input': 'right', 'view-placeholder': 'right'
+  };
+  var splitQuery = window.matchMedia('(min-width:1100px) and (min-height:600px)');
+  var tabletQuery = window.matchMedia('(min-width:768px) and (min-height:600px)');
+
+  function isSplit() { return splitQuery.matches; }
+  function isViewActive(id) { return $(id).classList.contains('active'); }
+
+  function showView(id) {
+    var slot = VIEW_SLOT[id];
+    document.querySelectorAll('.view').forEach(function (v) {
+      if (VIEW_SLOT[v.id] === slot) v.classList.toggle('active', v.id === id);
+    });
+    var scroller = $(id).querySelector('.scroll');
+    if (scroller && slot === 'right') scroller.scrollTop = 0;
+    $('app').dataset.pane = (id === 'view-placeholder') ? 'left' : slot;
+    window.scrollTo(0, 0);
+  }
+
+  function switchTab(tab) {
+    if (!confirmLeaveInput()) return;
+    state.tab = tab;
+    document.querySelectorAll('.navbar button').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.tab === tab);
+    });
+    showView('view-' + tab);
+    if (!isSplit()) $('app').dataset.pane = 'left';
+    if (tab === 'home') loadHome();
+    else loadTasks();
+  }
+
+  function closeRightPane() {
+    state.detailId = null;
+    state.detail = null;
+    state.selectedId = null;
+    markSelectedCard();
+    showView('view-placeholder');
+  }
+
+  function markSelectedCard() {
+    document.querySelectorAll('#task-list .task-card').forEach(function (card) {
+      card.classList.toggle('selected', card.dataset.open === state.selectedId);
+    });
+  }
+
+  function refreshLists() {
+    lastRefresh = Date.now();
+    loadHome();
+    if (state.tab === 'tasks' || isSplit()) loadTasks();
+  }
+
+  // ---------- 홈 ----------
+  function loadHome() {
+    call('ws_getHome', undefined, renderHome, homeError);
+  }
+
+  function homeError(err) {
+    if (state.home) { defaultError(err); return; }
+    $('home-body').innerHTML = '<div class="error-card">' + esc(err && err.message ? err.message : '불러오지 못했어요.') +
+      '<button class="filled-btn" id="btn-retry-home">다시 시도</button></div>';
+  }
+
+  function renderHome(d) {
+    var now = new Date();
+    $('home-date').textContent = (now.getMonth() + 1) + '월 ' + now.getDate() + '일 ' + ['일', '월', '화', '수', '목', '금', '토'][now.getDay()] + '요일';
+    var s = d.summary;
+    var html = '<section class="summary" aria-label="요약">' +
+      '<button class="doing" data-go="' + ST_DOING + '"><span class="num">' + s.doing + '</span><span class="lbl">진행 중</span></button>' +
+      '<button class="wait" data-go="' + ST_WAIT + '"><span class="num">' + s.wait + '</span><span class="lbl">대기</span></button>' +
+      '<div class="urgent"><span class="num">' + s.urgent + '</span><span class="lbl">마감 임박</span></div>' +
+      '<button class="done" data-go="' + ST_DONE + '"><span class="num">' + s.monthDone + '</span><span class="lbl">이번 달 완료</span></button>' +
+      '</section>';
+
+    html += '<section class="section"><div class="section-head"><h2 class="section-title">이번 주 할 일</h2>' +
+      '<button class="link-btn" data-tab="tasks">전체 보기</button></div>';
+    if (d.week.length === 0) {
+      html += '<div class="empty-card">이번 주에 마감인 업무가 없어요. 마감일을 넣은 업무가 여기에 모여요.</div>';
+    } else {
+      html += '<div class="list-card">' + d.week.map(function (w) {
+        return '<button class="list-row" data-open="' + esc(w.id) + '"><div class="main"><div class="t">' + esc(w.title) + '</div>' +
+          '<div class="s">' + esc(w.project) + '</div></div><span class="pill' + (w.urgent ? ' urgent' : '') + '">' + esc(w.due) + '</span></button>';
+      }).join('') + '</div>';
+    }
+    html += '</section>';
+
+    if (d.waits.length) {
+      html += '<section class="section"><div class="section-head"><h2 class="section-title">대기 중</h2></div><div class="list-card">' +
+        d.waits.map(function (w) {
+          var sub = [w.reason, w.project].filter(Boolean).join(' · ');
+          return '<button class="list-row" data-open="' + esc(w.id) + '"><span class="round-icon wait">' + ICON_CLOCK + '</span>' +
+            '<div class="main"><div class="t">' + esc(w.title) + '</div><div class="s">' + esc(sub) + '</div></div>' +
+            '<span class="wait-days">' + esc(w.days) + '</span></button>';
+        }).join('') + '</div></section>';
+    }
+
+    // 남은 업무가 없고 2주 넘게 활동이 없는 프로젝트는 접어 둡니다.
+    var active = d.projects.filter(function (p) { return !p.inactive || p.done < p.total; });
+    var idle = d.projects.filter(function (p) { return p.inactive && p.done >= p.total; });
+    html += '<section class="section"><div class="section-head"><h2 class="section-title">프로젝트</h2>' +
+      '<span class="section-side">진행 ' + active.length + '</span></div>';
+    if (active.length === 0) {
+      html += '<div class="empty-card">최근 활동한 프로젝트가 없어요. 새 업무를 등록하면 여기에 나타나요.</div>';
+    }
+    var shown = state.showIdle ? active.concat(idle) : active;
+    html += shown.map(function (p) {
+      var pct = p.total ? Math.round(p.done / p.total * 100) : 0;
+      return '<button class="project-card" data-project="' + esc(p.name) + '">' +
+        '<div class="top"><div class="name">' + esc(p.name) + '</div>' +
+        (p.inactive ? '<span class="badge idle">' + esc(p.idleText) + '</span>' : '<span class="badge active">진행</span>') + '</div>' +
+        '<div><div class="meta"><span>업무 ' + p.done + ' / ' + p.total + ' 완료</span>' +
+        (p.last ? '<span>최근 활동 ' + esc(p.last) + '</span>' : '') + '</div>' +
+        '<div class="progress"><span style="width:' + pct + '%"></span></div></div>' +
+        (p.next ? '<div class="next-box">' + ICON_NEXT + '<span class="k">다음 할 일</span><span class="v">' + esc(p.next) + '</span></div>' : '') +
+        '<div class="counts"><span>업무 ' + p.records + '</span><span>사진 ' + p.photos + '</span><span>증빙 ' + p.docs + '</span></div>' +
+        '</button>';
+    }).join('');
+    if (idle.length) {
+      html += '<button class="text-btn muted" id="btn-toggle-idle">' + (state.showIdle ? '활동 없는 프로젝트 접기' : '활동 없는 프로젝트 ' + idle.length + '개 더 보기') + '</button>';
+    }
+    html += '</section>';
+    state.home = d;
+    cacheSet('home', d);
+    $('home-body').innerHTML = html;
+  }
+
+  // ---------- 업무 목록 ----------
+  function tasksKey() {
+    var f = state.filters;
+    return [f.status, f.project, f.dateFrom, f.dateTo, f.query, f.importance].join('|');
+  }
+
+  function loadTasks() {
+    var key = tasksKey();
+    var cached = cacheMapGet('tasks', key);
+    if (cached && !state.autoStatus) renderTasks(cached);
+    call('ws_getRecords', state.filters, function (res) {
+      cacheMapSet('tasks', key, res, 12);
+      if (key === tasksKey()) renderTasks(res);
+    });
+  }
+
+  function renderTasks(res) {
+    if (state.autoStatus) {
+      state.autoStatus = false;
+      if (res.items.length === 0) {
+        var first = [ST_DOING, ST_WAIT, ST_TODO, ST_DONE].filter(function (s) { return res.counts[s] > 0; })[0];
+        if (first && first !== state.filters.status) {
+          state.filters.status = first;
+          loadTasks();
+          return;
+        }
+      }
+    }
+    renderStatusChips(res.counts);
+    renderFilterChips();
+    var el = $('task-list');
+    if (res.items.length === 0) {
+      var msg = { '할 일': '등록된 할 일이 없어요.', '진행 중': '진행 중인 업무가 없어요.', '대기': '기다리는 업무가 없어요.', '완료': '완료한 업무가 없어요.' }[state.filters.status];
