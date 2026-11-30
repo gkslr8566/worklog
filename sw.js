@@ -1,14 +1,14 @@
 // 업무기록 서비스워커: 같은 주소(GitHub Pages)의 화면 파일만 저장합니다.
 // 서버(Apps Script) 요청과 데이터는 저장하지 않습니다.
-var CACHE = 'worklog-app-v1';
+var CACHE = 'worklog-app-v2';
 var KEEP = ['worklog-thumbs']; // 사진 미리보기 저장소는 지우지 않습니다.
 var FILES = [
   "./",
   "index.html",
   "manifest.webmanifest",
-  "icon-192.png",
-  "icon-512.png",
-  "apple-touch-icon.png",
+  "IMG_7576.png",
+  "IMG_7577.png",
+  "IMG_7578.png",
   "part-css-01.txt",
   "part-css-02.txt",
   "part-css-03.txt",
