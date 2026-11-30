@@ -1,0 +1,211 @@
+  function pendingOf(target) { return target === 'log' ? state.log : state.input; }
+
+  function onFilesPicked(kind, files) {
+    var target = state.pickTarget;
+    if (target === 'record') {
+      if (!state.detail) return;
+      var recId = state.detail.id;
+      var items = files.map(function (f) { return { kind: 'doc', file: f, caption: '' }; });
+      uploadFiles(recId, '', items, function (up) {
+        showSaveResult('', up);
+        reloadDetail();
+        refreshLists();
+      });
+      return;
+    }
+    var p = pendingOf(target);
+    files.forEach(function (file) {
+      if (kind === 'doc') {
+        var dup = p.docs.some(function (d) { return d.file.name === file.name && d.file.size === file.size; });
+        if (dup) { showToast('이미 추가한 파일이에요.'); return; }
+        p.docs.push({ file: file });
+        renderPending(target);
+        return;
+      }
+      if (isVideoFile(file)) {
+        var exists = p.media.some(function (m) { return m.type === 'video' && m.file.name === file.name && m.file.size === file.size; });
+        if (exists) { showToast('이미 추가한 동영상이에요.'); return; }
+        var item = { type: 'video', file: file, caption: '', thumb: '' };
+        p.media.push(item);
+        renderPending(target);
+        captureVideoThumb(file, function (thumb) {
+          item.thumb = thumb;
+          if (thumb && p.media.indexOf(item) !== -1) renderPending(target);
+        });
+        return;
+      }
+      readAndResizeImage(file, function (dataUrl) {
+        if (p.media.some(function (m) { return m.dataUrl === dataUrl; })) { showToast('이미 추가한 사진이에요.'); return; }
+        p.media.push({ type: 'photo', dataUrl: dataUrl, caption: '' });
+        renderPending(target);
+      });
+    });
+  }
+
+  function renderPending(target) {
+    var p = pendingOf(target);
+    var gridId = target === 'log' ? 'log-media-grid' : 'input-media-grid';
+    var docId = target === 'log' ? 'log-doc-list' : 'input-doc-list';
+    $(gridId).innerHTML = p.media.map(function (m, i) {
+      var src = m.type === 'video' ? m.thumb : m.dataUrl;
+      return '<div class="media-tile' + (m.type === 'video' ? ' video' : '') + '" data-pending="' + target + ':' + i + '" role="button" tabindex="0">' +
+        (src ? '<img src="' + src + '" alt="">' : '') + (m.type === 'video' ? VIDEO_BADGE + '<span class="size">' + fmtSize(m.file.size) + '</span>' : '') +
+        '<button class="remove" data-remove-media="' + target + ':' + i + '" aria-label="빼기">' + ICON_X + '</button></div>';
+    }).join('');
+    $(docId).innerHTML = p.docs.map(function (d, i) {
+      var t = docType(d.file.name);
+      return '<div class="doc-pending"><span class="doc-icon ' + t.cls + '">' + t.label + '</span><span class="n">' + esc(d.file.name) + '</span>' +
+        '<button class="doc-del" data-remove-doc="' + target + ':' + i + '" aria-label="빼기">' + ICON_X + '</button></div>';
+    }).join('');
+  }
+
+  function photoPayload(media) {
+    return media.filter(function (m) { return m.type === 'photo'; }).map(function (m) { return { dataUrl: m.dataUrl, caption: m.caption || '' }; });
+  }
+
+  function uploadItems(media, docs) {
+    return media.filter(function (m) { return m.type === 'video'; }).map(function (m) { return { kind: 'video', file: m.file, caption: m.caption || '' }; })
+      .concat(docs.map(function (d) { return { kind: 'doc', file: d.file, caption: '' }; }));
+  }
+
+  function isVideoFile(file) {
+    return /^video\//.test(file.type || '') || /\.(mov|mp4|m4v|webm|avi|mkv|3gp)$/i.test(file.name || '');
+  }
+
+  function videoMimeType(file) {
+    if (file.type) return file.type;
+    if (/\.mov$/i.test(file.name || '')) return 'video/quicktime';
+    if (/\.webm$/i.test(file.name || '')) return 'video/webm';
+    return 'video/mp4';
+  }
+
+  function fmtSize(bytes) {
+    if (bytes >= 1024 * 1024 * 1024) return (bytes / (1024 * 1024 * 1024)).toFixed(1) + 'GB';
+    return Math.max(1, Math.round(bytes / (1024 * 1024))) + 'MB';
+  }
+
+  function captureVideoThumb(file, callback) {
+    var url = URL.createObjectURL(file);
+    var video = document.createElement('video');
+    var finished = false;
+    var timer = null;
+    function finish(thumb) {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      video.removeAttribute('src');
+      video.load();
+      URL.revokeObjectURL(url);
+      callback(thumb || '');
+    }
+    timer = setTimeout(function () { finish(''); }, 5000);
+    video.muted = true;
+    video.preload = 'auto';
+    video.setAttribute('playsinline', '');
+    video.onloadeddata = function () {
+      var target = Math.min(1, (video.duration || 0) / 2);
+      if (target > 0) video.currentTime = target;
+      else video.onseeked();
+    };
+    video.onseeked = function () {
+      try {
+        var scale = Math.min(1, 320 / Math.max(video.videoWidth, video.videoHeight, 1));
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.round(video.videoWidth * scale);
+        canvas.height = Math.round(video.videoHeight * scale);
+        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+        finish(canvas.toDataURL('image/jpeg', 0.7));
+      } catch (err) {
+        finish('');
+      }
+    };
+    video.onerror = function () { finish(''); };
+    video.src = url;
+  }
+
+  function readAndResizeImage(file, callback) {
+    var reader = new FileReader();
+    reader.onload = function (e) {
+      var img = new Image();
+      img.onload = function () {
+        var maxDim = 1280;
+        var w = img.width, h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w > h) { h = Math.round(h * maxDim / w); w = maxDim; }
+          else { w = Math.round(w * maxDim / h); h = maxDim; }
+        }
+        var canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        callback(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  // ---------- 동영상·증빙 업로드 ----------
+  // 내용을 먼저 저장한 뒤 파일을 드라이브로 바로 올립니다.
+  // 현장에서 연결이 끊겨도 내용은 남고, 업로드는 끊긴 지점부터 이어갑니다.
+  var CHUNK_SIZE = 8 * 1024 * 1024; // 드라이브 규칙: 256KB의 배수
+  var MAX_AUTO_RETRY = 5;
+  var DRIVE_FILE_URL = 'https://www.googleapis.com/drive/v3/files/';
+  var UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id,name,mimeType,size';
+  var upload = { cancelled: false, abort: null };
+
+  function warnBeforeLeave(e) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+
+  function setUploadProgress(index, total, percent, statusText) {
+    $('upload-title').textContent = '파일 업로드 중 (' + index + '/' + total + ')';
+    $('upload-bar-fill').style.width = percent + '%';
+    $('upload-status').textContent = statusText || (percent + '%');
+  }
+
+  function uploadFiles(recordId, logId, items, done) {
+    var result = { uploaded: 0, failed: 0, cancelled: 0, unlinked: 0 };
+    if (items.length === 0) { done(result); return; }
+    var overlay = $('upload-overlay');
+    upload.cancelled = false;
+    upload.abort = null;
+    $('btn-cancel-upload').disabled = false;
+    overlay.classList.add('active');
+    window.addEventListener('beforeunload', warnBeforeLeave);
+    var index = 0;
+    function next() {
+      if (index >= items.length || upload.cancelled) {
+        result.cancelled += items.length - index;
+        overlay.classList.remove('active');
+        window.removeEventListener('beforeunload', warnBeforeLeave);
+        done(result);
+        return;
+      }
+      var item = items[index];
+      index++;
+      setUploadProgress(index, items.length, 0, item.file.name + ' 준비 중...');
+      uploadOne(recordId, logId, item, index, items.length, function (outcome) {
+        result[outcome]++;
+        next();
+      });
+    }
+    next();
+  }
+
+  function uploadOne(recordId, logId, item, index, total, done) {
+    var file = item.file;
+    var mimeType = item.kind === 'video' ? videoMimeType(file) : (file.type || 'application/octet-stream');
+    if (!file.size) { done('failed'); return; }
+    var failed = function (err) {
+      console.error(err);
+      done(upload.cancelled ? 'cancelled' : 'failed');
+    };
+    var progress = function (sent, statusText) {
+      setUploadProgress(index, total, Math.min(100, Math.floor(sent / file.size * 100)), statusText);
+    };
+    call('ws_prepareUpload', { recordId: recordId, filename: file.name, mimeType: mimeType, kind: item.kind }, function (info) {
+      if (upload.cancelled) { done('cancelled'); return; }
+      startUploadSession(info, file, mimeType, 0, function (err, sessionUrl) {
+        if (err) { failed(err); return; }
+        sendChunks(sessionUrl, file, progress, function (sendErr, driveFile) {

@@ -1,0 +1,215 @@
+    document.querySelector('#sheet-complete .dialog-title').textContent = mode === 'status' ? '업무를 완료할까요?' : '결과 남기기';
+    openSheet('complete');
+  }
+
+  function saveComplete(later) {
+    var rec = state.detail;
+    var result = $('complete-result').value.trim();
+    closeSheet('complete');
+    if (state.completeMode === 'result') {
+      call('ws_setResult', { id: rec.id, result: result }, function () {
+        showToast('결과를 저장했어요.');
+        reloadDetail();
+        refreshLists();
+      });
+      return;
+    }
+    var payload = { id: rec.id, status: ST_DONE };
+    if (!later) payload.result = result;
+    setStatus(payload);
+  }
+
+  // ---------- 진행 기록 ----------
+  function openLogSheet(mode, entry) {
+    state.log = { mode: mode, logId: entry ? entry.logId : null, media: [], docs: [], saveToken: newToken() };
+    var now = new Date();
+    $('log-sheet-title').textContent = mode === 'add' ? '진행 기록 추가' : '진행 기록 수정';
+    $('log-sheet-date').textContent = mode === 'add' ? (now.getMonth() + 1) + '.' + pad(now.getDate()) + ' (' + ['일', '월', '화', '수', '목', '금', '토'][now.getDay()] + ')' : (entry.date || '');
+    $('log-text').value = entry ? entry.text : '';
+    $('log-note').value = entry ? entry.note : '';
+    $('log-media-field').hidden = mode !== 'add';
+    $('btn-log-delete').hidden = mode === 'add';
+    renderPending('log');
+    openSheet('log');
+    if (mode === 'add') setTimeout(function () { $('log-text').focus(); }, 250);
+  }
+
+  function saveLog() {
+    if (state.isSaving) return;
+    var rec = state.detail;
+    var text = $('log-text').value.trim();
+    var note = $('log-note').value.trim();
+    if (!text) { showToast('내용을 입력해주세요.'); return; }
+    var btn = $('btn-log-save');
+    var done = function () { state.isSaving = false; btn.disabled = false; btn.textContent = '저장'; };
+    state.isSaving = true;
+    btn.disabled = true;
+    btn.textContent = '저장 중...';
+
+    if (state.log.mode === 'edit') {
+      call('ws_updateLog', { logId: state.log.logId, text: text, note: note }, function () {
+        done();
+        closeSheet('log');
+        showToast('진행 기록을 수정했어요.');
+        reloadDetail();
+      }, function (err) { done(); defaultError(err); });
+      return;
+    }
+
+    var log = state.log;
+    call('ws_addLog', {
+      recordId: rec.id, text: text, note: note, saveToken: log.saveToken,
+      photos: photoPayload(log.media)
+    }, function (res) {
+      closeSheet('log');
+      uploadFiles(rec.id, res.logId, uploadItems(log.media, log.docs), function (up) {
+        done();
+        showSaveResult(savedMessage('진행 기록을 추가했어요.', res), up);
+        reloadDetail();
+        refreshLists();
+      });
+    }, function (err) { done(); defaultError(err); });
+  }
+
+  function deleteLog() {
+    if (!window.confirm('이 진행 기록을 삭제할까요? 붙어 있는 사진·동영상도 함께 휴지통으로 옮겨요.')) return;
+    call('ws_deleteLog', { logId: state.log.logId }, function () {
+      closeSheet('log');
+      showToast('진행 기록을 삭제했어요.');
+      reloadDetail();
+      refreshLists();
+    });
+  }
+
+  // ---------- 새 업무·수정 ----------
+  function inputSnapshot() {
+    return JSON.stringify({
+      s: state.input.status, d: $('input-date').value, due: $('input-due').value, p: $('input-project').dataset.value,
+      t: $('input-title').value, c: $('input-detail').value, n: $('input-note').value, w: $('input-wait').value,
+      r: $('input-result').value, i: state.input.important, m: state.input.media.length + state.input.docs.length
+    });
+  }
+
+  function confirmLeaveInput() {
+    if (!isViewActive('view-input') || ($('app').dataset.pane !== 'right' && !isSplit())) return true;
+    if (state.isSaving) { showToast('저장이 끝난 뒤에 이동할 수 있어요.'); return false; }
+    if (inputSnapshot() === state.input.snapshot) return true;
+    return window.confirm('저장하지 않은 내용이 사라져요. 나갈까요?');
+  }
+
+  function openNewTask() {
+    if (!confirmLeaveInput()) return;
+    state.input = { mode: 'new', editId: null, status: ST_TODO, important: false, media: [], docs: [], saveToken: newToken(), snapshot: null };
+    state.detailId = null;
+    state.selectedId = null;
+    markSelectedCard();
+    $('input-title-bar').textContent = '새 업무';
+    $('field-status').hidden = false;
+    $('input-date').value = todayStr();
+    $('input-due').value = '';
+    setInputProject(state.tab === 'tasks' ? state.filters.project : '');
+    ['input-title', 'input-detail', 'input-note', 'input-wait', 'input-result'].forEach(function (id) { $(id).value = ''; });
+    setImportant(false);
+    applyInputStatus();
+    renderPending('input');
+    showView('view-input');
+    state.input.snapshot = inputSnapshot();
+  }
+
+  function openEditTask() {
+    var rec = state.detail;
+    if (!rec) return;
+    state.input = { mode: 'edit', editId: rec.id, status: rec.status, important: rec.importance === '중요', media: [], docs: [], saveToken: null, snapshot: null };
+    $('input-title-bar').textContent = '업무 수정';
+    $('field-status').hidden = true;
+    $('input-date').value = rec.date;
+    $('input-due').value = rec.due || '';
+    setInputProject(rec.project);
+    $('input-title').value = rec.title;
+    $('input-detail').value = rec.detail;
+    $('input-note').value = rec.note;
+    $('input-wait').value = rec.waitReason;
+    $('input-result').value = rec.result;
+    setImportant(state.input.important);
+    applyInputStatus();
+    showView('view-input');
+    state.input.snapshot = inputSnapshot();
+  }
+
+  function applyInputStatus() {
+    var s = state.input.status;
+    var isNew = state.input.mode === 'new';
+    $('input-status').innerHTML = STATUSES.map(function (x) {
+      var on = x === s;
+      return '<button type="button" class="' + (on ? 'on ' + stClass(x) : '') + '" data-input-status="' + x + '" aria-pressed="' + on + '">' + x + '</button>';
+    }).join('');
+    $('input-status-hint').textContent = STATUS_HINTS[s];
+    $('field-due').hidden = !(s === ST_TODO || s === ST_DOING);
+    $('field-wait').hidden = s !== ST_WAIT;
+    $('field-result').hidden = s !== ST_DONE;
+    $('field-note').hidden = isNew && s === ST_TODO;
+    $('field-media').hidden = !isNew || s === ST_TODO;
+    $('input-detail').placeholder = s === ST_TODO ? '해야 할 일을 적어주세요' : '내가 직접 한 일을 적어주세요';
+  }
+
+  function setImportant(on) {
+    state.input.important = on;
+    $('input-important').setAttribute('aria-checked', on ? 'true' : 'false');
+  }
+
+  function saveRecord() {
+    if (state.isSaving) return;
+    var project = $('input-project').dataset.value || '';
+    var title = $('input-title').value.trim();
+    if (!project) { showToast('프로젝트를 선택해주세요.'); return; }
+    if (!title) { showToast('업무 타이틀을 입력해주세요.'); return; }
+    var s = state.input.status;
+    var payload = {
+      status: s, date: $('input-date').value, due: $('input-due').value, project: project, title: title,
+      detail: $('input-detail').value.trim(), note: $('input-note').value.trim(),
+      importance: state.input.important ? '중요' : '일반'
+    };
+    if (s === ST_WAIT) {
+      payload.waitReason = $('input-wait').value.trim();
+      if (!payload.waitReason) { showToast('기다리는 대상을 적어주세요.'); return; }
+    }
+    if (s === ST_DONE) payload.result = $('input-result').value.trim();
+
+    var btn = $('btn-save-record');
+    state.isSaving = true;
+    btn.disabled = true;
+    btn.textContent = '저장 중...';
+    var finish = function () { state.isSaving = false; btn.disabled = false; btn.textContent = '저장하기'; };
+
+    if (state.input.mode === 'edit') {
+      payload.id = state.input.editId;
+      if (s !== ST_WAIT) delete payload.waitReason;
+      call('ws_updateRecord', payload, function () {
+        finish();
+        state.input.snapshot = inputSnapshot();
+        showToast('수정했어요.');
+        state.detail = null;
+        openDetail(payload.id);
+        refreshLists();
+      }, function (err) { finish(); defaultError(err); });
+      return;
+    }
+
+    var input = state.input;
+    payload.saveToken = input.saveToken;
+    payload.photos = s === ST_TODO ? [] : photoPayload(input.media);
+    call('ws_createRecord', payload, function (res) {
+      var items = s === ST_TODO ? [] : uploadItems(input.media, input.docs);
+      uploadFiles(res.id, '', items, function (up) {
+        finish();
+        state.input.snapshot = inputSnapshot();
+        showSaveResult(savedMessage('저장했어요.', res), up);
+        loadProjects();
+        refreshLists();
+        state.detail = null;
+        openDetail(res.id);
+      });
+    }, function (err) { finish(); defaultError(err); });
+  }
+
+  // ---------- 첨부할 사진·동영상·증빙 ----------
