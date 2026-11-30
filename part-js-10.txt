@@ -92,15 +92,27 @@
 
   function hideSetup() { $('setup').hidden = true; }
 
+  // 실행 로그 한 줄을 통째로 붙여넣거나 공백·줄바꿈이 섞여도 키 부분만 골라냅니다.
+  function cleanKey(raw) {
+    var v = String(raw || '').replace(/\s+/g, '');
+    var runs = v.match(/[A-Za-z0-9_-]{24,}/g);
+    if (runs) return runs[runs.length - 1];
+    return v;
+  }
+
   function connectSetup() {
     var url = $('setup-url').value.trim();
     var old = getConfig();
-    var key = $('setup-key').value.trim() || (old && old.url === url ? old.key : '');
+    var key = cleanKey($('setup-key').value) || (old && old.url === url ? old.key : '');
     if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)) {
       $('setup-msg').textContent = '웹 앱 주소는 https://script.google.com/macros/s/…/exec 형태여야 해요.';
       return;
     }
-    if (key.length < 24) { $('setup-msg').textContent = '키를 입력해주세요.'; return; }
+    if (!key) { $('setup-msg').textContent = '키를 입력해주세요.'; return; }
+    if (key.length < 24) {
+      $('setup-msg').textContent = '키가 너무 짧아요 (' + key.length + '자). 24자 이상이어야 해요. setupAppKey 실행 로그의 키를 넣어주세요.';
+      return;
+    }
     var btn = $('btn-setup-connect');
     btn.disabled = true;
     btn.textContent = '연결 확인 중...';
@@ -116,7 +128,9 @@
     }).catch(function (err) {
       btn.disabled = false;
       btn.textContent = '연결하기';
-      $('setup-msg').textContent = err.unauthorized ? '키가 맞지 않아요. Apps Script의 APP_KEY를 확인해주세요.' : err.message;
+      $('setup-msg').textContent = err.unauthorized
+        ? '키가 맞지 않아요 (입력한 키 ' + key.length + '자). setupAppKey를 마지막으로 실행했을 때의 키인지, 스크립트 속성 APP_KEY 값과 같은지 확인해주세요.'
+        : err.message;
     });
   }
 
