@@ -1,0 +1,224 @@
+          if (sendErr) { failed(sendErr); return; }
+          setUploadProgress(index, total, 100, '업무에 연결하는 중...');
+          registerMedia({ recordId: recordId, logId: logId, fileId: driveFile.id, caption: item.caption, kind: item.kind }, 0, done);
+        });
+      });
+    }, failed);
+  }
+
+  function startUploadSession(info, file, mimeType, attempt, done) {
+    var retry = function (message) {
+      if (upload.cancelled || attempt >= 2) { done(new Error(message)); return; }
+      setTimeout(function () { startUploadSession(info, file, mimeType, attempt + 1, done); }, 1500);
+    };
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', UPLOAD_URL);
+    xhr.setRequestHeader('Authorization', 'Bearer ' + info.accessToken);
+    xhr.setRequestHeader('Content-Type', 'application/json; charset=UTF-8');
+    xhr.setRequestHeader('X-Upload-Content-Type', mimeType);
+    xhr.setRequestHeader('X-Upload-Content-Length', String(file.size));
+    xhr.onload = function () {
+      var location = xhr.getResponseHeader('Location');
+      if (xhr.status >= 200 && xhr.status < 300 && location) { done(null, location); return; }
+      if (xhr.status >= 500) { retry('드라이브 응답 오류 ' + xhr.status); return; }
+      done(new Error('업로드를 시작하지 못했어요 (' + xhr.status + '): ' + xhr.responseText));
+    };
+    xhr.onerror = function () { retry('네트워크 오류'); };
+    xhr.send(JSON.stringify({ name: info.name, parents: [info.folderId], mimeType: mimeType }));
+  }
+
+  function sendChunks(sessionUrl, file, progress, done) {
+    var size = file.size;
+    var attempts = 0;
+    var xhr = null;
+    var timer = null;
+    var finished = false;
+    var confirmed = 0; // 드라이브가 받았다고 확인한 바이트 수
+
+    function finish(err, driveFile) {
+      if (finished) return;
+      finished = true;
+      upload.abort = null;
+      done(err, driveFile);
+    }
+
+    function isRetryable(status) {
+      return status === 0 || status === 408 || status === 429 || status >= 500;
+    }
+
+    function parseDone(res) {
+      try {
+        var driveFile = JSON.parse(res.responseText);
+        if (driveFile.id) { finish(null, driveFile); return; }
+      } catch (err) {
+        console.error(err);
+      }
+      finish(new Error('드라이브 응답을 읽지 못했어요.'));
+    }
+
+    // 드라이브가 받은 마지막 바이트 다음 위치를 돌려줍니다. Range가 없으면 fallback을 씁니다.
+    function nextOffset(res, fallback) {
+      var match = /bytes=0-(\d+)/.exec(res.getResponseHeader('Range') || '');
+      return match ? parseInt(match[1], 10) + 1 : fallback;
+    }
+
+    function retryLater() {
+      if (finished) return;
+      attempts++;
+      if (attempts > MAX_AUTO_RETRY) {
+        if (!window.confirm('연결이 끊겨 파일을 올리지 못하고 있어요. 다시 시도할까요?')) {
+          finish(new Error('업로드를 중단했습니다.'));
+          return;
+        }
+        attempts = 1;
+      }
+      var delay = Math.min(30000, 1000 * Math.pow(2, attempts));
+      progress(confirmed, '연결을 다시 시도하는 중...');
+      timer = setTimeout(checkStatus, delay);
+    }
+
+    // 끊긴 뒤에는 드라이브가 어디까지 받았는지 확인하고 그 다음부터 보냅니다.
+    function checkStatus() {
+      xhr = new XMLHttpRequest();
+      xhr.open('PUT', sessionUrl);
+      xhr.setRequestHeader('Content-Range', 'bytes */' + size);
+      xhr.onload = function () {
+        if (xhr.status === 200 || xhr.status === 201) { parseDone(xhr); return; }
+        if (xhr.status === 308) { sendFrom(nextOffset(xhr, confirmed)); return; }
+        if (isRetryable(xhr.status)) { retryLater(); return; }
+        finish(new Error('업로드 세션 오류 ' + xhr.status));
+      };
+      xhr.onerror = retryLater;
+      xhr.send();
+    }
+
+    function sendFrom(offset) {
+      confirmed = offset;
+      var end = Math.min(offset + CHUNK_SIZE, size);
+      xhr = new XMLHttpRequest();
+      xhr.open('PUT', sessionUrl);
+      xhr.setRequestHeader('Content-Range', 'bytes ' + offset + '-' + (end - 1) + '/' + size);
+      xhr.upload.onprogress = function (e) {
+        if (e.lengthComputable) progress(offset + e.loaded);
+      };
+      xhr.onload = function () {
+        if (xhr.status === 200 || xhr.status === 201) { parseDone(xhr); return; }
+        if (xhr.status === 308) {
+          attempts = 0;
+          sendFrom(nextOffset(xhr, end));
+          return;
+        }
+        if (isRetryable(xhr.status)) { retryLater(); return; }
+        finish(new Error('업로드 오류 ' + xhr.status + ': ' + xhr.responseText));
+      };
+      xhr.onerror = retryLater;
+      xhr.send(file.slice(offset, end));
+    }
+
+    upload.abort = function () {
+      clearTimeout(timer);
+      if (xhr) xhr.abort();
+      finish(new Error('업로드를 취소했습니다.'));
+    };
+    sendFrom(0);
+  }
+
+  function registerMedia(payload, attempt, done) {
+    call('ws_registerMedia', payload, function () {
+      done('uploaded');
+    }, function (err) {
+      console.error(err);
+      if (attempt >= 2) { done('unlinked'); return; }
+      setTimeout(function () { registerMedia(payload, attempt + 1, done); }, 2000);
+    });
+  }
+
+  function savedMessage(prefix, res) {
+    var msg = prefix;
+    if (res && res.skippedPhotoCount > 0) msg += ' 이미 저장된 사진 ' + res.skippedPhotoCount + '장은 제외했어요.';
+    if (res && res.failedPhotoCount > 0) msg += ' 사진 ' + res.failedPhotoCount + '장은 저장하지 못했어요.';
+    return msg;
+  }
+
+  function showSaveResult(message, up) {
+    var extra = '';
+    if (up.uploaded > 0) extra += ' 파일 ' + up.uploaded + '개를 올렸어요.';
+    if (up.cancelled > 0) extra += ' 파일 ' + up.cancelled + '개는 취소했어요.';
+    if (up.failed > 0) extra += ' 파일 ' + up.failed + '개는 올리지 못했어요. 진행 기록이나 증빙에서 다시 추가해주세요.';
+    if (up.unlinked > 0) extra += ' 파일 ' + up.unlinked + '개는 드라이브에 저장됐지만 업무에 연결하지 못했어요.';
+    var problem = up.failed > 0 || up.unlinked > 0;
+    var text = (message + extra).trim();
+    if (text) showToast(text, problem ? 8000 : (extra ? 4000 : 2400));
+  }
+
+  // ---------- 사진·동영상 보기 + 메모 ----------
+  // ctx: { mode: 'saved' | 'pending', list, idx, target }
+  function openPhotoSheet(ctx) {
+    state.photo = ctx;
+    var item = ctx.list[ctx.idx];
+    var isVideo = item.type === 'video';
+    var name = isVideo ? '동영상' : '사진';
+    clearVideoPreview();
+    $('photo-sheet-title').textContent = name;
+    $('photo-caption-label').innerHTML = '이 ' + name + '에 대한 메모 <span class="optional">(선택)</span>';
+    $('photo-caption-preview').hidden = isVideo;
+    $('photo-caption-hint').hidden = isVideo;
+    if (isVideo) {
+      showVideoPreview(ctx.mode === 'pending' ? { file: item.file } : { fileId: item.fileId }, ctx.mode === 'saved' ? thumbCache[item.fileId] : '');
+      $('photo-caption-img').src = '';
+    } else {
+      $('photo-caption-img').src = ctx.mode === 'pending' ? item.dataUrl : (fullCache[item.fileId] || thumbCache[item.fileId] || '');
+      if (ctx.mode === 'saved') loadFullPhoto(item.fileId);
+    }
+    $('photo-caption-input').value = item.caption || '';
+    $('btn-delete-photo').hidden = ctx.mode !== 'saved';
+    openSheet('photo');
+  }
+
+  function savePhotoCaption() {
+    var ctx = state.photo;
+    if (!ctx) return;
+    var item = ctx.list[ctx.idx];
+    var val = $('photo-caption-input').value.trim();
+    if (ctx.mode === 'pending') {
+      item.caption = val;
+      closeSheet('photo');
+      showToast('메모를 저장했어요.');
+      return;
+    }
+    call('ws_setPhotoCaption', { fileId: item.fileId, caption: val }, function () {
+      item.caption = val;
+      closeSheet('photo');
+      showToast('메모를 저장했어요.');
+      if (state.detail) renderDetail(state.detail);
+    });
+  }
+
+  function deleteSavedPhoto() {
+    var ctx = state.photo;
+    if (!ctx || ctx.mode !== 'saved') return;
+    var item = ctx.list[ctx.idx];
+    var name = item.type === 'video' ? '동영상' : '사진';
+    if (!window.confirm('이 ' + name + '을 삭제할까요? 드라이브 휴지통으로 이동해요.')) return;
+    call('ws_deletePhoto', { fileId: item.fileId }, function () {
+      closeSheet('photo');
+      showToast(name + '을 삭제했어요.');
+      reloadDetail();
+      refreshLists();
+    });
+  }
+
+  function openDoc(fileId) {
+    window.open('https://drive.google.com/file/d/' + encodeURIComponent(fileId) + '/view', '_blank', 'noopener');
+  }
+
+  function deleteDoc(fileId) {
+    if (!window.confirm('이 증빙 파일을 삭제할까요? 드라이브 휴지통으로 이동해요.')) return;
+    call('ws_deletePhoto', { fileId: fileId }, function () {
+      showToast('증빙 파일을 삭제했어요.');
+      reloadDetail();
+      refreshLists();
+    });
+  }
+
+  var videoPreviewUrl = null;
