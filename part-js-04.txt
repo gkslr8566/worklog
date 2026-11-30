@@ -1,0 +1,179 @@
+    html += '<section class="section"><div class="section-head"><h2 class="section-title">증빙 자료</h2>' +
+      '<button class="text-btn" data-pick="doc" data-target="record">' + ICON_CLIP + '파일 첨부</button></div>';
+    if (rec.docs.length === 0) {
+      html += '<div class="empty-card">보고서, 측정 DATA, 메일 등 근거 파일을 첨부해두면 평가 때 바로 찾을 수 있어요.</div>';
+    } else {
+      html += '<div class="list-card">' + rec.docs.map(function (d) {
+        var t = docType(d.name);
+        return '<div class="doc-row" role="button" tabindex="0" data-doc-open="' + esc(d.fileId) + '">' +
+          '<span class="doc-icon ' + t.cls + '">' + t.label + '</span>' +
+          '<span class="main"><span class="n">' + esc(d.name || '파일') + '</span><span class="s">' + esc(shortDay(d.date)) + ' · 증빙</span></span>' +
+          '<button class="doc-del" data-doc-del="' + esc(d.fileId) + '" aria-label="삭제">' + ICON_TRASH + '</button></div>';
+      }).join('') + '</div>';
+    }
+    html += '</section>';
+
+    $('detail-content').innerHTML = html;
+    loadThumbs();
+  }
+
+  function dateCell(label, value, cls) {
+    return '<div class="date-cell"><span class="k">' + label + '</span>' +
+      (value ? '<span class="v ' + cls + '">' + shortDay(value) + '</span>' : '<span class="v none">없음</span>') + '</div>';
+  }
+
+  function timelineItem(e, i) {
+    if (e.kind === 'status') {
+      return '<div class="tl-item"><div class="tl-rail"><span class="tl-dot"></span><span class="tl-line"></span></div><div class="tl-body">' +
+        '<div class="tl-status"><div class="left"><span class="badge ' + stClass(e.status) + '">' + esc(e.status) + '</span>' +
+        '<span class="txt">' + esc(e.text) + '</span></div><span class="tl-date">' + esc(e.date) + '</span></div></div></div>';
+    }
+    var media = e.media || [];
+    var showAll = state.expanded[i];
+    var visible = showAll ? media : media.slice(0, THUMB_LIMIT);
+    var thumbs = visible.map(function (m, j) {
+      return '<button class="thumb' + (m.type === 'video' ? ' video' : '') + '" data-thumb="' + i + ':' + j + '" data-file="' + esc(m.fileId) + '" data-type="' + m.type + '" aria-label="' + (m.type === 'video' ? '동영상' : '사진') + '">' +
+        (thumbCache[m.fileId] ? '<img src="' + thumbCache[m.fileId] + '" alt="">' : '') +
+        (m.type === 'video' ? VIDEO_BADGE : '') + (m.caption ? '<span class="caption-dot"></span>' : '') + '</button>';
+    }).join('');
+    if (!showAll && media.length > THUMB_LIMIT) {
+      thumbs = media.slice(0, THUMB_LIMIT - 1).map(function (m, j) {
+        return '<button class="thumb' + (m.type === 'video' ? ' video' : '') + '" data-thumb="' + i + ':' + j + '" data-file="' + esc(m.fileId) + '" data-type="' + m.type + '">' +
+          (thumbCache[m.fileId] ? '<img src="' + thumbCache[m.fileId] + '" alt="">' : '') +
+          (m.type === 'video' ? VIDEO_BADGE : '') + (m.caption ? '<span class="caption-dot"></span>' : '') + '</button>';
+      }).join('') + '<button class="thumb" data-more="' + i + '">+' + (media.length - THUMB_LIMIT + 1) + '</button>';
+    }
+    return '<div class="tl-item memo"><div class="tl-rail"><span class="tl-dot"></span><span class="tl-line"></span></div><div class="tl-body">' +
+      '<div class="memo-card"><div class="head">' +
+      (e.text ? '<div class="txt">' + esc(e.text) + '</div>' : '<div class="txt muted">등록 시 기록</div>') +
+      '<div style="display:flex;align-items:center;flex:0 0 auto"><span class="tl-date">' + esc(e.date) + '</span>' +
+      (e.editable ? '<button class="edit" data-edit-log="' + i + '">수정</button>' : '') + '</div></div>' +
+      (e.note ? '<div class="note-box">' + ICON_NOTE + '<div><b>특이사항</b> · ' + esc(e.note) + '</div></div>' : '') +
+      (media.length ? '<div class="thumbs">' + thumbs + '</div>' : '') +
+      '</div></div></div>';
+  }
+
+  // 화면에 보이는 사진·동영상 미리보기를 불러옵니다.
+  // 기기에 저장된 것은 바로 쓰고, 없는 것만 서버에서 작은 이미지로 한 번에 받습니다.
+  var thumbPending = {};
+
+  function thumbUrl(fileId) { return location.origin + location.pathname.replace(/[^/]*$/, '') + '__thumb/' + encodeURIComponent(fileId); }
+
+  function thumbStoreGet(ids) {
+    var found = {};
+    if (!window.caches || !ids.length) return Promise.resolve(found);
+    return caches.open(THUMB_CACHE).then(function (c) {
+      return Promise.all(ids.map(function (id) {
+        return c.match(thumbUrl(id)).then(function (r) { return r ? r.text().then(function (t) { if (t) found[id] = t; }) : null; });
+      }));
+    }).then(function () { return found; }, function () { return found; });
+  }
+
+  function thumbStorePut(map) {
+    if (!window.caches) return;
+    caches.open(THUMB_CACHE).then(function (c) {
+      Object.keys(map).forEach(function (id) {
+        if (map[id]) c.put(thumbUrl(id), new Response(map[id], { headers: { 'Content-Type': 'text/plain' } }));
+      });
+    }).catch(function () {});
+  }
+
+  function applyThumb(fileId, dataUrl) {
+    thumbCache[fileId] = dataUrl;
+    document.querySelectorAll('[data-file="' + fileId + '"]').forEach(function (t) {
+      if (!t.querySelector('img')) t.insertAdjacentHTML('afterbegin', '<img src="' + dataUrl + '" alt="">');
+    });
+  }
+
+  function loadThumbs() {
+    var ids = [];
+    document.querySelectorAll('#detail-content [data-file]').forEach(function (el) {
+      var id = el.dataset.file;
+      if (thumbCache[id]) {
+        if (!el.querySelector('img')) el.insertAdjacentHTML('afterbegin', '<img src="' + thumbCache[id] + '" alt="">');
+        return;
+      }
+      if (!thumbPending[id] && ids.indexOf(id) === -1) ids.push(id);
+    });
+    if (!ids.length) return;
+    ids.forEach(function (id) { thumbPending[id] = true; });
+    thumbStoreGet(ids).then(function (found) {
+      Object.keys(found).forEach(function (id) { applyThumb(id, found[id]); delete thumbPending[id]; });
+      var missing = ids.filter(function (id) { return !found[id]; });
+      for (var i = 0; i < missing.length; i += 12) fetchThumbs(missing.slice(i, i + 12));
+    });
+  }
+
+  function fetchThumbs(batch) {
+    call('ws_getThumbnails', batch, function (map) {
+      map = map || {};
+      batch.forEach(function (id) {
+        delete thumbPending[id];
+        if (map[id]) applyThumb(id, map[id]);
+      });
+      thumbStorePut(map);
+    }, function (err) {
+      batch.forEach(function (id) { delete thumbPending[id]; });
+      console.error(err);
+    });
+  }
+
+  // 사진 창에서는 원본에 가까운 이미지를 따로 받아 크게 보여줍니다.
+  var fullCache = {};
+  var fullOrder = [];
+
+  function loadFullPhoto(fileId) {
+    if (fullCache[fileId]) { $('photo-caption-img').src = fullCache[fileId]; return; }
+    call('ws_getPhotoDataUrl', fileId, function (dataUrl) {
+      if (!dataUrl) return;
+      fullCache[fileId] = dataUrl;
+      fullOrder.push(fileId);
+      while (fullOrder.length > 8) delete fullCache[fullOrder.shift()];
+      var ctx = state.photo;
+      if (ctx && ctx.mode === 'saved' && ctx.list[ctx.idx] && ctx.list[ctx.idx].fileId === fileId) $('photo-caption-img').src = dataUrl;
+    }, function (err) { console.error(err); });
+  }
+
+  function onStatusTap(status) {
+    var rec = state.detail;
+    if (!rec) return;
+    if (status === ST_WAIT) { openWaitDialog(); return; }
+    if (status === ST_DONE) { openCompleteDialog('status'); return; }
+    if (status === rec.status) return;
+    setStatus({ id: rec.id, status: status });
+  }
+
+  function setStatus(payload) {
+    call('ws_setStatus', payload, function () {
+      showToast(payload.status === ST_DONE ? '완료로 바꿨어요.' : payload.status + '(으)로 바꿨어요.');
+      reloadDetail();
+      refreshLists();
+    });
+  }
+
+  // ---------- 대기·완료 창 ----------
+  function openWaitDialog() {
+    var rec = state.detail;
+    $('wait-reason').value = rec && rec.waitReason ? rec.waitReason : '';
+    var recent = state.recentWaits;
+    $('wait-recent-field').hidden = recent.length === 0;
+    $('wait-recent').innerHTML = recent.map(function (r) {
+      return '<button class="chip" data-wait-pick="' + esc(r) + '">' + esc(r) + '</button>';
+    }).join('');
+    openSheet('wait');
+  }
+
+  function saveWait() {
+    var reason = $('wait-reason').value.trim();
+    if (!reason) { showToast('무엇을 기다리는지 적어주세요.'); return; }
+    closeSheet('wait');
+    setStatus({ id: state.detail.id, status: ST_WAIT, reason: reason });
+    if (state.recentWaits.indexOf(reason) === -1) state.recentWaits = [reason].concat(state.recentWaits).slice(0, 5);
+  }
+
+  function openCompleteDialog(mode) {
+    state.completeMode = mode;
+    var rec = state.detail;
+    $('complete-result').value = rec && rec.result ? rec.result : '';
+    $('btn-complete-later').hidden = mode !== 'status';
+    $('btn-complete-save').textContent = mode === 'status' ? '완료' : '저장';

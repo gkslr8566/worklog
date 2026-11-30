@@ -1,0 +1,202 @@
+      el.innerHTML = '<div class="empty-state">' + msg + '<br>조건을 바꾸거나 새 업무를 등록해보세요.</div>';
+      return;
+    }
+    el.innerHTML = res.items.map(function (r) {
+      var metaCls = r.urgent ? ' urgent' : (r.status === ST_WAIT ? ' wait' : '');
+      return '<button class="task-card" data-open="' + esc(r.id) + '">' +
+        '<div class="row"><div class="left"><span class="badge ' + stClass(r.status) + '">' + esc(r.status) + '</span>' +
+        (r.importance === '중요' ? '<span class="badge important">중요</span>' : '') + '</div>' +
+        (r.meta ? '<span class="meta' + metaCls + '">' + esc(r.meta) + '</span>' : '') + '</div>' +
+        '<div class="title">' + esc(r.title) + '</div>' +
+        '<div class="sub"><span class="p">' + esc(r.project) + '</span><span class="c">' + esc(r.counts) + '</span></div>' +
+        (r.result ? '<div class="result">결과 · ' + esc(r.result) + '</div>' : '') +
+        '</button>';
+    }).join('');
+    markSelectedCard();
+  }
+
+  function renderStatusChips(counts) {
+    $('status-chips').innerHTML = STATUSES.map(function (s) {
+      var label = s === ST_DONE ? s : s + ' ' + (counts[s] || 0);
+      var on = state.filters.status === s;
+      return '<button class="chip' + (on ? ' selected' : '') + '" data-status-filter="' + s + '" aria-pressed="' + on + '">' + esc(label) + '</button>';
+    }).join('');
+  }
+
+  function renderFilterChips() {
+    var f = state.filters;
+    $('filter-project-label').textContent = f.project ? '프로젝트: ' + f.project : '프로젝트: 전체';
+    $('btn-filter-project').classList.toggle('selected', !!f.project);
+    $('filter-period-label').textContent = f.periodLabel ? '기간: ' + f.periodLabel : '기간';
+    $('btn-filter-period').classList.toggle('selected', !!f.periodLabel);
+    $('btn-filter-important').classList.toggle('selected', f.importance === '중요');
+  }
+
+  function showProjectTasks(name) {
+    state.filters.project = name;
+    state.autoStatus = true;
+    switchTab('tasks');
+  }
+
+  // ---------- 프로젝트 선택 ----------
+  function loadProjects(cb) {
+    call('ws_getProjects', undefined, function (list) {
+      state.projects = list;
+      if (cb) cb();
+    });
+  }
+
+  function openProjectPicker(mode) {
+    state.projectMode = mode;
+    var current = mode === 'filter' ? state.filters.project : $('input-project').dataset.value;
+    var list = state.projects.slice().sort(function (a, b) {
+      return (a.status === ST_DONE) - (b.status === ST_DONE);
+    });
+    var html = mode === 'filter' ? '<button class="picker-row' + (!current ? ' on' : '') + '" data-pick-project="">전체</button>' : '';
+    html += list.map(function (p) {
+      return '<button class="picker-row' + (p.name === current ? ' on' : '') + '" data-pick-project="' + esc(p.name) + '">' +
+        '<span>' + esc(p.name) + '</span>' + (p.status === ST_DONE ? '<span class="sub">완료된 프로젝트</span>' : '') + '</button>';
+    }).join('');
+    if (!list.length && mode !== 'filter') html = '<div class="field-hint">아직 프로젝트가 없어요. 아래에서 추가해보세요.</div>';
+    $('project-picker').innerHTML = html;
+    $('project-add-area').hidden = mode === 'filter';
+    $('add-project-box').hidden = true;
+    $('new-project-name').value = '';
+    openSheet('project');
+  }
+
+  function pickProject(name) {
+    closeSheet('project');
+    if (state.projectMode === 'filter') {
+      state.filters.project = name;
+      loadTasks();
+      return;
+    }
+    setInputProject(name);
+  }
+
+  function setInputProject(name) {
+    var btn = $('input-project');
+    btn.dataset.value = name || '';
+    $('input-project-label').textContent = name || '선택해주세요';
+    $('input-project-label').classList.toggle('placeholder', !name);
+  }
+
+  // ---------- 기간 선택 ----------
+  function presetRange(preset) {
+    var now = new Date();
+    if (preset === 'week') {
+      var monday = new Date(now);
+      monday.setDate(now.getDate() - (now.getDay() === 0 ? 6 : now.getDay() - 1));
+      return { from: dateStr(monday), to: todayStr(), label: '이번 주' };
+    }
+    if (preset === 'month') {
+      return { from: dateStr(new Date(now.getFullYear(), now.getMonth(), 1)), to: todayStr(), label: (now.getMonth() + 1) + '월' };
+    }
+    if (preset === 'lastmonth') {
+      var first = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      var last = new Date(now.getFullYear(), now.getMonth(), 0);
+      return { from: dateStr(first), to: dateStr(last), label: (first.getMonth() + 1) + '월' };
+    }
+    if (preset === 'year') {
+      return { from: now.getFullYear() + '-01-01', to: todayStr(), label: now.getFullYear() + '년' };
+    }
+    return { from: '', to: '', label: '' };
+  }
+
+  function openPeriodSheet() {
+    $('period-from').value = state.filters.dateFrom;
+    $('period-to').value = state.filters.dateTo;
+    markPreset(state.filters.periodPreset);
+    openSheet('period');
+  }
+
+  function markPreset(preset) {
+    document.querySelectorAll('#period-presets .chip').forEach(function (c) {
+      c.classList.toggle('selected', c.dataset.preset === preset);
+    });
+  }
+
+  function applyPeriod() {
+    var from = $('period-from').value, to = $('period-to').value;
+    var preset = '';
+    document.querySelectorAll('#period-presets .chip.selected').forEach(function (c) { preset = c.dataset.preset; });
+    var label = '';
+    if (preset && preset !== 'all') label = presetRange(preset).label;
+    else if (from || to) label = (from ? shortDay(from) : '처음') + '~' + (to ? shortDay(to) : '');
+    if (from && to && from > to) { showToast('시작일이 종료일보다 늦어요.'); return; }
+    state.filters.dateFrom = from;
+    state.filters.dateTo = to;
+    state.filters.periodLabel = label;
+    state.filters.periodPreset = preset === 'all' ? '' : preset;
+    closeSheet('period');
+    loadTasks();
+  }
+
+  // ---------- 상세 ----------
+  function openDetail(id) {
+    if (!confirmLeaveInput()) return;
+    state.detailId = id;
+    state.selectedId = id;
+    state.input.mode = 'new';
+    markSelectedCard();
+    showView('view-detail');
+    if (!state.detail || state.detail.id !== id) {
+      state.expanded = {};
+      var cached = cacheMapGet('details', id);
+      if (cached) {
+        state.detail = cached;
+        renderDetail(cached);
+      } else {
+        state.detail = null;
+        $('detail-content').innerHTML = '<div class="empty-state">불러오는 중...</div>';
+      }
+    }
+    call('ws_getRecordDetail', id, function (rec) {
+      cacheMapSet('details', id, rec, 20);
+      if (state.detailId !== id) return;
+      state.detail = rec;
+      renderDetail(rec);
+    });
+  }
+
+  function reloadDetail() {
+    if (state.detailId) openDetail(state.detailId);
+  }
+
+  function renderDetail(rec) {
+    var today = todayStr();
+    var html = '<section class="detail-head"><div class="tag-row">' +
+      (rec.project ? '<span class="tag">' + esc(rec.project) + '</span>' : '') +
+      '<button class="tag outline' + (rec.importance === '중요' ? ' on' : '') + '" id="btn-toggle-importance">' + ICON_FLAG +
+      (rec.importance === '중요' ? '중요' : '일반') + '</button></div>' +
+      '<h1 class="detail-title">' + esc(rec.title) + '</h1></section>';
+
+    html += '<section class="segmented" role="group" aria-label="상태">' + STATUSES.map(function (s) {
+      var on = s === rec.status;
+      return '<button class="' + (on ? 'on ' + stClass(s) : '') + '" data-set-status="' + s + '" aria-pressed="' + on + '">' +
+        (on && s === ST_DONE ? ICON_CHECK : '') + s + '</button>';
+    }).join('') + '</section>';
+
+    var overdue = rec.due && rec.status !== ST_DONE && rec.due < today;
+    html += '<section class="date-grid">' +
+      dateCell('시작일', rec.start, '') +
+      dateCell('마감일', rec.due, overdue ? 'urgent' : '') +
+      dateCell('완료일', rec.done, 'done') + '</section>';
+
+    if (rec.status === ST_WAIT) {
+      html += '<div class="wait-box">기다리는 중' + (rec.waitReason ? ' · ' + esc(rec.waitReason) : '') + '</div>';
+    }
+    if (rec.status === ST_DONE) {
+      html += rec.result
+        ? '<section class="result-box"><div class="k">결과</div><div class="v">' + esc(rec.result) + '</div></section>'
+        : '<button class="result-box empty" id="btn-write-result"><span class="k">결과</span><span class="v">결과를 한 줄 남겨주세요</span></button>';
+    }
+    if (rec.detail) {
+      html += '<section class="text-block"><h2 class="k">업무 내용</h2><p class="v">' + esc(rec.detail) + '</p></section>';
+    }
+
+    html += '<section class="section"><div class="section-head"><h2 class="section-title">진행 기록</h2><span class="section-side">최신순</span></div>' +
+      '<button class="tonal-btn" id="btn-add-log">' + ICON_PLUS + '진행 기록 추가</button>' +
+      '<div class="timeline">' + rec.timeline.map(function (e, i) { return timelineItem(e, i); }).join('') + '</div></section>';
+
