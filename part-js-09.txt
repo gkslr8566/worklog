@@ -1,0 +1,202 @@
+    ['gesturestart', 'gesturechange'].forEach(function (name) {
+      stage.addEventListener(name, function (e) { e.preventDefault(); });
+    });
+
+    document.getElementById('photo-caption-img').addEventListener('click', openPhotoViewer);
+    document.getElementById('btn-close-photo-viewer').addEventListener('click', closePhotoViewer);
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closePhotoViewer();
+    });
+    window.addEventListener('resize', function () {
+      if (document.getElementById('photo-viewer').classList.contains('active')) renderPhotoViewer();
+    });
+  }
+
+  // ---------- 창 열고 닫기 ----------
+  // 사진 창은 진행 기록 창 위에 겹쳐 열 수 있고, 나머지 창은 한 번에 하나만 열립니다.
+  function openSheet(name) {
+    if (name !== 'photo') sheetStack.slice().forEach(function (n) { if (n !== name) closeSheet(n); });
+    if (sheetStack.indexOf(name) === -1) sheetStack.push(name);
+    $('backdrop').classList.add('active');
+    $('sheet-' + name).classList.add('active');
+  }
+
+  function closeSheet(name) {
+    var target = name || sheetStack[sheetStack.length - 1];
+    if (!target) return;
+    $('sheet-' + target).classList.remove('active');
+    sheetStack = sheetStack.filter(function (n) { return n !== target; });
+    if (sheetStack.length === 0) $('backdrop').classList.remove('active');
+    if (target === 'photo') { clearVideoPreview(); state.photo = null; }
+  }
+
+  // ---------- 이벤트 ----------
+  function wireEvents() {
+    document.addEventListener('click', function (e) {
+      var t = e.target;
+      var tab = t.closest('[data-tab]');
+      if (tab) { switchTab(tab.dataset.tab); return; }
+      if (t.closest('[data-action="new-task"]')) { openNewTask(); return; }
+      var close = t.closest('[data-close]');
+      if (close) { closeSheet(close.dataset.close); return; }
+      var pick = t.closest('[data-pick]');
+      if (pick) {
+        state.pickTarget = pick.dataset.target;
+        $(pick.dataset.pick === 'doc' ? 'file-doc' : 'file-media').click();
+      }
+    });
+
+    $('file-media').addEventListener('change', function (e) {
+      onFilesPicked('media', Array.prototype.slice.call(e.target.files));
+      e.target.value = '';
+    });
+    $('file-doc').addEventListener('change', function (e) {
+      onFilesPicked('doc', Array.prototype.slice.call(e.target.files));
+      e.target.value = '';
+    });
+
+    // 홈
+    $('home-body').addEventListener('click', function (e) {
+      if (e.target.closest('#btn-retry-home')) { $('home-body').innerHTML = '<div class="empty-state">불러오는 중...</div>'; bootstrap(); return; }
+      if (e.target.closest('#btn-toggle-idle')) { state.showIdle = !state.showIdle; renderHome(state.home); return; }
+      var open = e.target.closest('[data-open]');
+      if (open) { openDetail(open.dataset.open); return; }
+      var proj = e.target.closest('[data-project]');
+      if (proj) { showProjectTasks(proj.dataset.project); return; }
+      var go = e.target.closest('[data-go]');
+      if (go) {
+        state.filters.status = go.dataset.go;
+        if (go.dataset.go === ST_DONE) {
+          var r = presetRange('month');
+          state.filters.dateFrom = r.from; state.filters.dateTo = r.to;
+          state.filters.periodLabel = r.label; state.filters.periodPreset = 'month';
+        }
+        switchTab('tasks');
+      }
+    });
+    $('btn-home-search').addEventListener('click', function () {
+      switchTab('tasks');
+      setTimeout(function () { $('search-input').focus(); }, 50);
+    });
+
+    // 업무 목록
+    $('task-list').addEventListener('click', function (e) {
+      var card = e.target.closest('[data-open]');
+      if (!card) return;
+      if (isSplit() && isViewActive('view-detail') && state.detailId === card.dataset.open) return;
+      openDetail(card.dataset.open);
+    });
+    $('status-chips').addEventListener('click', function (e) {
+      var chip = e.target.closest('[data-status-filter]');
+      if (!chip) return;
+      state.filters.status = chip.dataset.statusFilter;
+      loadTasks();
+    });
+    $('btn-filter-project').addEventListener('click', function () { openProjectPicker('filter'); });
+    $('btn-filter-period').addEventListener('click', openPeriodSheet);
+    $('btn-filter-important').addEventListener('click', function () {
+      state.filters.importance = state.filters.importance === '중요' ? '' : '중요';
+      loadTasks();
+    });
+    $('search-input').addEventListener('input', function (e) {
+      clearTimeout(searchTimer);
+      var val = e.target.value;
+      searchTimer = setTimeout(function () {
+        state.filters.query = val.trim();
+        loadTasks();
+      }, 300);
+    });
+
+    // 기간
+    $('period-presets').addEventListener('click', function (e) {
+      var chip = e.target.closest('[data-preset]');
+      if (!chip) return;
+      var r = presetRange(chip.dataset.preset);
+      $('period-from').value = r.from;
+      $('period-to').value = r.to;
+      markPreset(chip.dataset.preset);
+    });
+    ['period-from', 'period-to'].forEach(function (id) {
+      $(id).addEventListener('input', function () { markPreset(''); });
+    });
+    $('btn-period-reset').addEventListener('click', function () {
+      $('period-from').value = '';
+      $('period-to').value = '';
+      markPreset('all');
+    });
+    $('btn-period-apply').addEventListener('click', applyPeriod);
+
+    // 프로젝트 선택
+    $('project-picker').addEventListener('click', function (e) {
+      var row = e.target.closest('[data-pick-project]');
+      if (row) pickProject(row.dataset.pickProject);
+    });
+    $('btn-show-add-project').addEventListener('click', function () {
+      var box = $('add-project-box');
+      box.hidden = !box.hidden;
+      if (!box.hidden) $('new-project-name').focus();
+    });
+    $('btn-add-project').addEventListener('click', function () {
+      var name = $('new-project-name').value.trim();
+      if (!name) { showToast('프로젝트 이름을 입력해주세요.'); return; }
+      call('ws_addProject', name, function (res) {
+        if (!state.projects.some(function (p) { return p.name === res.name; })) state.projects.push({ name: res.name, status: '진행중' });
+        closeSheet('project');
+        setInputProject(res.name);
+        showToast(res.duplicated ? '이미 있는 프로젝트를 선택했어요.' : '새 프로젝트를 추가했어요.');
+      });
+    });
+
+    // 상세
+    $('btn-detail-back').addEventListener('click', closeRightPane);
+    $('btn-detail-edit').addEventListener('click', openEditTask);
+    $('detail-content').addEventListener('click', function (e) {
+      var t = e.target;
+      var st = t.closest('[data-set-status]');
+      if (st) { onStatusTap(st.dataset.setStatus); return; }
+      if (t.closest('#btn-add-log')) { openLogSheet('add'); return; }
+      if (t.closest('#btn-write-result')) { openCompleteDialog('result'); return; }
+      if (t.closest('#btn-toggle-importance')) {
+        var rec = state.detail;
+        var next = rec.importance === '중요' ? '일반' : '중요';
+        call('ws_setImportance', { id: rec.id, value: next }, function (res) {
+          rec.importance = res.importance;
+          renderDetail(rec);
+          showToast(res.importance === '중요' ? '중요로 표시했어요.' : '일반으로 바꿨어요.');
+          refreshLists();
+        });
+        return;
+      }
+      var edit = t.closest('[data-edit-log]');
+      if (edit) { openLogSheet('edit', state.detail.timeline[+edit.dataset.editLog]); return; }
+      var more = t.closest('[data-more]');
+      if (more) { state.expanded[more.dataset.more] = true; renderDetail(state.detail); return; }
+      var thumb = t.closest('[data-thumb]');
+      if (thumb) {
+        var parts = thumb.dataset.thumb.split(':');
+        openPhotoSheet({ mode: 'saved', list: state.detail.timeline[+parts[0]].media, idx: +parts[1] });
+        return;
+      }
+      var del = t.closest('[data-doc-del]');
+      if (del) { e.stopPropagation(); deleteDoc(del.dataset.docDel); return; }
+      var doc = t.closest('[data-doc-open]');
+      if (doc) { openDoc(doc.dataset.docOpen); }
+    });
+
+    // 진행 기록
+    $('btn-log-save').addEventListener('click', saveLog);
+    $('btn-log-delete').addEventListener('click', deleteLog);
+
+    // 대기·완료
+    $('wait-recent').addEventListener('click', function (e) {
+      var chip = e.target.closest('[data-wait-pick]');
+      if (chip) $('wait-reason').value = chip.dataset.waitPick;
+    });
+    $('btn-wait-save').addEventListener('click', saveWait);
+    $('btn-complete-save').addEventListener('click', function () { saveComplete(false); });
+    $('btn-complete-later').addEventListener('click', function () { saveComplete(true); });
+
+    // 입력
+    $('btn-input-back').addEventListener('click', function () {
+      if (!confirmLeaveInput()) return;
+      state.input.snapshot = inputSnapshot();

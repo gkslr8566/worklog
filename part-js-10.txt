@@ -1,0 +1,181 @@
+      if (state.input.mode === 'edit' && state.input.editId) openDetail(state.input.editId);
+      else closeRightPane();
+    });
+    $('input-status').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-input-status]');
+      if (!b) return;
+      state.input.status = b.dataset.inputStatus;
+      applyInputStatus();
+    });
+    $('input-project').addEventListener('click', function () { openProjectPicker('input'); });
+    $('input-important').addEventListener('click', function () { setImportant(!state.input.important); });
+    $('btn-save-record').addEventListener('click', saveRecord);
+
+    // 첨부 목록 (입력 화면·진행 기록 창)
+    document.addEventListener('click', function (e) {
+      var rm = e.target.closest('[data-remove-media]');
+      if (rm) {
+        var a = rm.dataset.removeMedia.split(':');
+        pendingOf(a[0]).media.splice(+a[1], 1);
+        renderPending(a[0]);
+        return;
+      }
+      var rd = e.target.closest('[data-remove-doc]');
+      if (rd) {
+        var b = rd.dataset.removeDoc.split(':');
+        pendingOf(b[0]).docs.splice(+b[1], 1);
+        renderPending(b[0]);
+        return;
+      }
+      var tile = e.target.closest('[data-pending]');
+      if (tile) {
+        var c = tile.dataset.pending.split(':');
+        openPhotoSheet({ mode: 'pending', list: pendingOf(c[0]).media, idx: +c[1], target: c[0] });
+      }
+    });
+
+    // 사진 창
+    $('btn-save-photo-caption').addEventListener('click', savePhotoCaption);
+    $('btn-delete-photo').addEventListener('click', deleteSavedPhoto);
+    $('btn-cancel-upload').addEventListener('click', function () {
+      if (!window.confirm('파일 업로드를 취소할까요? 내용은 그대로 남아요.')) return;
+      upload.cancelled = true;
+      this.disabled = true;
+      $('upload-status').textContent = '취소하는 중...';
+      if (upload.abort) upload.abort();
+    });
+
+    $('backdrop').addEventListener('click', function () { closeSheet(); });
+  }
+
+  // 어플 화면이 확대되거나 키보드를 닫은 뒤 밀린 채로 남지 않게 합니다.
+  // 사진 전체화면은 자체 확대 기능을 쓰므로 그대로 둡니다.
+  function wireStableViewport() {
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (name) {
+      document.addEventListener(name, function (e) { e.preventDefault(); }, { passive: false });
+    });
+    document.addEventListener('touchmove', function (e) {
+      if (e.touches.length < 2 || !e.cancelable) return;
+      if (e.target.closest && e.target.closest('#photo-viewer-stage')) return;
+      e.preventDefault();
+    }, { passive: false });
+    document.addEventListener('focusout', function () {
+      setTimeout(function () {
+        var el = document.activeElement;
+        var typing = el && /^(INPUT|TEXTAREA)$/.test(el.tagName);
+        if (tabletQuery.matches && !typing) window.scrollTo(0, 0);
+      }, 100);
+    });
+  }
+
+  // 아이패드를 세로로 돌렸을 때 작성 중인 화면이 가려지지 않게 합니다.
+  function wireOrientation() {
+    var onChange = function () {
+      if (!isSplit() && isViewActive('view-input')) {
+        document.getElementById('app').dataset.pane = 'right';
+      }
+    };
+    if (splitQuery.addEventListener) splitQuery.addEventListener('change', onChange);
+    else if (splitQuery.addListener) splitQuery.addListener(onChange);
+  }
+
+  // ---------- 연결 설정 화면 ----------
+  function showSetup(message) {
+    var cfg = getConfig();
+    $('setup-url').value = cfg ? cfg.url : '';
+    $('setup-key').value = '';
+    $('setup-key').placeholder = cfg ? '바꿀 때만 입력 (비우면 기존 키 유지)' : 'setupAppKey 실행 로그의 키';
+    $('setup-msg').textContent = message || '';
+    $('setup-extra').hidden = !cfg;
+    $('setup').hidden = false;
+  }
+
+  function hideSetup() { $('setup').hidden = true; }
+
+  function connectSetup() {
+    var url = $('setup-url').value.trim();
+    var old = getConfig();
+    var key = $('setup-key').value.trim() || (old && old.url === url ? old.key : '');
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)) {
+      $('setup-msg').textContent = '웹 앱 주소는 https://script.google.com/macros/s/…/exec 형태여야 해요.';
+      return;
+    }
+    if (key.length < 24) { $('setup-msg').textContent = '키를 입력해주세요.'; return; }
+    var btn = $('btn-setup-connect');
+    btn.disabled = true;
+    btn.textContent = '연결 확인 중...';
+    $('setup-msg').textContent = '';
+    apiRequest({ url: url, key: key }, 'ws_ping', undefined, 0).then(function () {
+      if (old && old.url !== url) clearLocalData();
+      if (!saveConfig({ url: url, key: key })) throw new Error('이 기기에 저장하지 못했어요. 개인정보 보호 모드인지 확인해주세요.');
+      btn.disabled = false;
+      btn.textContent = '연결하기';
+      hideSetup();
+      showToast('연결했어요.');
+      bootstrap();
+    }).catch(function (err) {
+      btn.disabled = false;
+      btn.textContent = '연결하기';
+      $('setup-msg').textContent = err.unauthorized ? '키가 맞지 않아요. Apps Script의 APP_KEY를 확인해주세요.' : err.message;
+    });
+  }
+
+  function resetSetup() {
+    if (!window.confirm('이 기기에 저장된 서버 주소, 키, 저장된 화면 데이터를 지울까요? 시트의 기록은 그대로 남아요.')) return;
+    clearLocalData();
+    state.home = null;
+    showSetup();
+  }
+
+  // ---------- 시작 ----------
+  var lastRefresh = 0;
+
+  function bootstrap() {
+    lastRefresh = Date.now();
+    call('ws_bootstrap', state.filters, function (d) {
+      state.projects = d.projects || [];
+      state.recentWaits = d.recentWaits || [];
+      cacheSet('projects', state.projects);
+      cacheSet('recentWaits', state.recentWaits);
+      renderHome(d.home);
+      cacheMapSet('tasks', tasksKey(), d.tasks, 12);
+      if (state.tab === 'tasks' || isSplit()) renderTasks(d.tasks);
+    }, homeError);
+  }
+
+  // 앱으로 다시 돌아왔을 때 1분 넘게 지났으면 최신 내용으로 바꿉니다.
+  function wireResume() {
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState !== 'visible' || !getConfig() || Date.now() - lastRefresh < 60000) return;
+      if (isViewActive('view-input') && $('app').dataset.pane === 'right' && !isSplit()) return;
+      lastRefresh = Date.now();
+      refreshLists();
+      if (state.detailId && isViewActive('view-detail')) reloadDetail();
+    });
+  }
+
+  function init() {
+    wireEvents();
+    wirePhotoViewer();
+    wireStableViewport();
+    wireOrientation();
+    wireResume();
+    $('btn-settings').addEventListener('click', function () { showSetup(); });
+    $('btn-setup-connect').addEventListener('click', connectSetup);
+    $('btn-setup-cancel').addEventListener('click', hideSetup);
+    $('btn-setup-reset').addEventListener('click', resetSetup);
+    $('setup-key').addEventListener('keydown', function (e) { if (e.key === 'Enter') connectSetup(); });
+
+    if (!getConfig()) { showSetup(); return; }
+    // 마지막으로 본 내용을 먼저 보여주고, 뒤에서 새 내용으로 바꿉니다.
+    state.projects = cacheGet('projects') || [];
+    state.recentWaits = cacheGet('recentWaits') || [];
+    var home = cacheGet('home');
+    if (home) renderHome(home);
+    if (isSplit()) { var t = cacheMapGet('tasks', tasksKey()); if (t) renderTasks(t); }
+    bootstrap();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
