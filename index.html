@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>업무기록</title>
+  <meta name="theme-color" content="#f8f9fc">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="업무기록">
+  <meta name="referrer" content="no-referrer">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Roboto:wght@400;500;700&display=swap" media="print" onload="this.media='all'">
+  <style>
+    html,body{margin:0;background:#f8f9fc}
+    #boot{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;
+      font:15px/1.5 -apple-system,BlinkMacSystemFont,"Noto Sans KR",sans-serif;color:#5f6368;text-align:center;padding:24px}
+    #boot .spin{width:28px;height:28px;border:3px solid #d2e3fc;border-top-color:#1a73e8;border-radius:50%;animation:s .8s linear infinite}
+    #boot button{border:0;border-radius:20px;background:#1a73e8;color:#fff;font:inherit;padding:10px 22px}
+    @keyframes s{to{transform:rotate(360deg)}}
+  </style>
+</head>
+<body>
+<div id="boot"><div class="spin"></div><div>불러오는 중…</div></div>
+<script>
+(function () {
+  var CSS = ["part-css-01.txt", "part-css-02.txt", "part-css-03.txt", "part-css-04.txt"];
+  var HTML = ["part-html-01.txt", "part-html-02.txt", "part-html-03.txt"];
+  var JS = ["part-js-01.txt", "part-js-02.txt", "part-js-03.txt", "part-js-04.txt", "part-js-05.txt", "part-js-06.txt", "part-js-07.txt", "part-js-08.txt", "part-js-09.txt", "part-js-10.txt"];
+  function get(n) {
+    return fetch(n, { cache: 'no-cache' }).then(function (r) {
+      if (!r.ok) throw new Error(n + ' ' + r.status);
+      return r.text();
+    });
+  }
+  function all(list) { return Promise.all(list.map(get)).then(function (a) { return a.join(''); }); }
+  Promise.all([all(CSS), all(HTML), all(JS)]).then(function (r) {
+    var st = document.createElement('style');
+    st.textContent = r[0];
+    document.head.appendChild(st);
+    document.body.insertAdjacentHTML('afterbegin', r[1]);
+    var sc = document.createElement('script');
+    sc.textContent = r[2];
+    document.body.appendChild(sc);
+    var b = document.getElementById('boot');
+    if (b) b.remove();
+  }).catch(function (e) {
+    console.error(e);
+    document.getElementById('boot').innerHTML = '<div>화면을 불러오지 못했어요.<br>인터넷 연결을 확인해주세요.</div>' +
+      '<button onclick="location.reload()">다시 시도</button>';
+  });
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+  }
+})();
+</script>
+</body>
+</html>
