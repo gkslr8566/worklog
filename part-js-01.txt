@@ -69,14 +69,17 @@
 
   function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
-  function apiRequest(cfg, fnName, args, attempt) {
+  // 결과는 { data, refresh } 입니다. refresh는 저장 요청에 서버가 같이 돌려준 최신 홈·목록·상세입니다.
+  function apiRequest(cfg, fnName, args, attempt, refreshReq) {
     var ctrl = window.AbortController ? new AbortController() : null;
     var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, REQUEST_TIMEOUT);
+    var body = { key: cfg.key, fn: fnName, args: args === undefined ? null : args };
+    if (refreshReq) body.refresh = refreshReq;
     return fetch(cfg.url, {
       method: 'POST',
       // text/plain 으로 보내면 브라우저가 사전 확인 요청 없이 바로 보내서 Apps Script와 잘 맞습니다.
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ key: cfg.key, fn: fnName, args: args === undefined ? null : args }),
+      body: JSON.stringify(body),
       redirect: 'follow',
       cache: 'no-store',
       signal: ctrl ? ctrl.signal : undefined
@@ -91,13 +94,13 @@
         throw ue;
       }
       if (!j || j.ok !== true) throw new Error((j && j.error) || '서버에서 처리하지 못했어요.');
-      return j.data;
+      return { data: j.data, refresh: j.refresh || null };
     }).catch(function (e) {
       clearTimeout(timer);
       if (e.unauthorized) throw e;
       var isNetwork = e.name === 'AbortError' || e instanceof TypeError;
       if (isNetwork && READ_FNS[fnName] && attempt < 1) {
-        return delay(1200).then(function () { return apiRequest(cfg, fnName, args, attempt + 1); });
+        return delay(1200).then(function () { return apiRequest(cfg, fnName, args, attempt + 1, refreshReq); });
       }
       if (e.name === 'AbortError') throw new Error('서버 응답이 너무 늦어요. 잠시 후 다시 시도해주세요.');
       if (e instanceof TypeError) throw new Error('서버에 연결하지 못했어요. 인터넷 연결을 확인해주세요.');
@@ -105,15 +108,57 @@
     });
   }
 
+  // 저장·상태 변경 요청은 서버가 최신 홈·목록·상세를 같이 돌려줍니다.
+  // 그래서 저장 직후에는 refreshLists·reloadDetail이 서버에 다시 묻지 않습니다(fresh.active 동안).
+  var REFRESH_FNS = { ws_createRecord: 1, ws_updateRecord: 1, ws_setImportance: 1, ws_setStatus: 1, ws_setResult: 1,
+    ws_addLog: 1, ws_updateLog: 1, ws_deleteLog: 1, ws_deletePhoto: 1 };
+  var fresh = { active: false, detailId: null };
+
   function call(fnName, args, onSuccess, onError) {
     var cfg = getConfig();
     if (!cfg) { showSetup(); return; }
-    apiRequest(cfg, fnName, args, 0).then(function (data) {
-      (onSuccess || function () {})(data === null ? undefined : data);
+    var refreshReq = null, refreshKey = null;
+    if (REFRESH_FNS[fnName]) {
+      refreshKey = tasksKey();
+      refreshReq = { filters: state.filters, detailId: state.detailId || '' };
+    }
+    apiRequest(cfg, fnName, args, 0, refreshReq).then(function (res) {
+      fresh.active = res.refresh ? applyRefresh(res.refresh, refreshKey) : false;
+      try {
+        (onSuccess || function () {})(res.data === null ? undefined : res.data);
+      } finally {
+        fresh.active = false;
+      }
     }, function (err) {
       if (err.unauthorized) showSetup('키가 맞지 않아요. 키를 다시 입력해주세요.');
       (onError || defaultError)(err);
     });
+  }
+
+  // 저장 응답에 함께 온 최신 데이터로 화면과 기기 저장을 바로 바꿉니다. 문제가 생기면 false를 돌려줘서 평소처럼 다시 불러옵니다.
+  function applyRefresh(r, key) {
+    try {
+      if (r.projects) { state.projects = r.projects; cacheSet('projects', r.projects); }
+      if (r.home) renderHome(r.home);
+      if (r.tasks && key) {
+        cacheMapSet('tasks', key, r.tasks, 12);
+        if (key === tasksKey() && (state.tab === 'tasks' || isSplit())) renderTasks(r.tasks);
+      }
+      fresh.detailId = null;
+      if (r.detail && r.detailId) {
+        cacheMapSet('details', r.detailId, r.detail, 20);
+        fresh.detailId = r.detailId;
+        if (state.detailId === r.detailId) {
+          state.detail = r.detail;
+          renderDetail(r.detail);
+        }
+      }
+      lastRefresh = Date.now();
+      return true;
+    } catch (e) {
+      console.error(e);
+      return false;
+    }
   }
 
   // ---------- 기기 저장 (빠른 첫 화면용) ----------

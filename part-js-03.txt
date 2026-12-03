@@ -152,6 +152,7 @@
         $('detail-content').innerHTML = '<div class="empty-state">불러오는 중...</div>';
       }
     }
+    if (fresh.active && fresh.detailId === id) return; // 방금 저장 응답에 최신 상세가 같이 왔어요.
     call('ws_getRecordDetail', id, function (rec) {
       cacheMapSet('details', id, rec, 20);
       if (state.detailId !== id) return;

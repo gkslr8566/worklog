@@ -65,6 +65,7 @@
 
   function refreshLists() {
     lastRefresh = Date.now();
+    if (fresh.active) return; // 방금 저장 응답에 최신 홈·목록이 같이 와서 다시 묻지 않습니다.
     loadHome();
     if (state.tab === 'tasks' || isSplit()) loadTasks();
   }
