@@ -46,6 +46,7 @@
   .summary > *{border:none;border-radius:14px;padding:10px 4px;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;}
   .summary .num{font-size:22px;font-weight:700;line-height:1;}
   .summary .lbl{font-size:12px;font-weight:500;white-space:nowrap;}
+  .summary .todo{background:var(--surface-high);color:var(--on-surface);}
   .summary .doing{background:var(--primary-container);color:var(--on-primary-container);}
   .summary .wait{background:var(--wait-container);color:var(--on-wait-container);}
   .summary .urgent{background:var(--error-container);color:var(--on-error-container);}
