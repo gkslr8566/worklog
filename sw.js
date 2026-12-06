@@ -4,7 +4,7 @@
 // ※ 화면 파일(part-*.txt, index.html 등)을 고친 뒤에는 아래 CACHE 버전 숫자를 꼭 하나 올려주세요.
 //    (예: v3 → v4) 숫자가 바뀌어야 휴대폰이 새 화면 파일을 한꺼번에 받아 다음 실행부터 씁니다.
 //    숫자를 안 올리면 휴대폰은 저장해 둔 예전 화면을 계속 씁니다.
-var CACHE = 'worklog-app-v5';
+var CACHE = 'worklog-app-v6';
 var KEEP = ['worklog-thumbs']; // 사진 미리보기 저장소는 지우지 않습니다.
 var FILES = [
   "./",
@@ -17,6 +17,7 @@ var FILES = [
   "part-css-02.txt",
   "part-css-03.txt",
   "part-css-04.txt",
+  "part-css-05.txt",
   "part-html-01.txt",
   "part-html-02.txt",
   "part-html-03.txt",
@@ -27,6 +28,7 @@ var FILES = [
   "part-js-05.txt",
   "part-js-06.txt",
   "part-js-07.txt",
+  "part-js-07b.txt",
   "part-js-08.txt",
   "part-js-09.txt",
   "part-js-10.txt"
