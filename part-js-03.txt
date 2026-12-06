@@ -49,13 +49,12 @@
   function openProjectPicker(mode) {
     state.projectMode = mode;
     var current = mode === 'filter' ? state.filters.project : $('input-project').dataset.value;
-    var list = state.projects.slice().sort(function (a, b) {
-      return (a.status === ST_DONE) - (b.status === ST_DONE);
-    });
+    var rank = function (st) { return st === ST_DONE ? 2 : st === '쉬는 중' ? 1 : 0; };
+    var list = state.projects.slice().sort(function (a, b) { return rank(a.status) - rank(b.status); });
     var html = mode === 'filter' ? '<button class="picker-row' + (!current ? ' on' : '') + '" data-pick-project="">전체</button>' : '';
     html += list.map(function (p) {
       return '<button class="picker-row' + (p.name === current ? ' on' : '') + '" data-pick-project="' + esc(p.name) + '">' +
-        '<span>' + esc(p.name) + '</span>' + (p.status === ST_DONE ? '<span class="sub">완료된 프로젝트</span>' : '') + '</button>';
+        '<span>' + esc(p.name) + '</span>' + (p.status === ST_DONE ? '<span class="sub">완료된 프로젝트</span>' : p.status === '쉬는 중' ? '<span class="sub">쉬는 중</span>' : '') + '</button>';
     }).join('');
     if (!list.length && mode !== 'filter') html = '<div class="field-hint">아직 프로젝트가 없어요. 아래에서 추가해보세요.</div>';
     $('project-picker').innerHTML = html;

@@ -115,29 +115,30 @@
         }).join('') + '</div></section>';
     }
 
-    // 남은 업무가 없고 2주 넘게 활동이 없는 프로젝트는 접어 둡니다.
-    var active = d.projects.filter(function (p) { return !p.inactive || p.done < p.total; });
-    var idle = d.projects.filter(function (p) { return p.inactive && p.done >= p.total; });
+    // '쉬는 중' 프로젝트(남은 일은 없지만 끝나지 않음)는 아래에 접어 둡니다.
+    var active = d.projects.filter(function (p) { return !p.resting; });
+    var idle = d.projects.filter(function (p) { return p.resting; });
     html += '<section class="section"><div class="section-head"><h2 class="section-title">프로젝트</h2>' +
       '<span class="section-side">진행 ' + active.length + '</span></div>';
     if (active.length === 0) {
-      html += '<div class="empty-card">최근 활동한 프로젝트가 없어요. 새 업무를 등록하면 여기에 나타나요.</div>';
+      html += '<div class="empty-card">진행 중인 프로젝트가 없어요. 새 업무를 등록하면 여기에 나타나요.</div>';
     }
     var shown = state.showIdle ? active.concat(idle) : active;
     html += shown.map(function (p) {
       var pct = p.total ? Math.round(p.done / p.total * 100) : 0;
       return '<button class="project-card" data-project="' + esc(p.name) + '">' +
         '<div class="top"><div class="name">' + esc(p.name) + '</div>' +
-        (p.inactive ? '<span class="badge idle">' + esc(p.idleText) + '</span>' : '<span class="badge active">진행</span>') + '</div>' +
+        (p.resting ? '<span class="badge idle">쉬는 중</span>' : p.inactive ? '<span class="badge idle">' + esc(p.idleText) + '</span>' : '<span class="badge active">진행</span>') + '</div>' +
         '<div><div class="meta"><span>업무 ' + p.done + ' / ' + p.total + ' 완료</span>' +
         (p.last ? '<span>최근 활동 ' + esc(p.last) + '</span>' : '') + '</div>' +
         '<div class="progress"><span style="width:' + pct + '%"></span></div></div>' +
-        (p.next ? '<div class="next-box">' + ICON_NEXT + '<span class="k">다음 할 일</span><span class="v">' + esc(p.next) + '</span></div>' : '') +
+        (p.next ? '<div class="next-box">' + ICON_NEXT + '<span class="k">다음 할 일</span><span class="v">' + esc(p.next) + '</span></div>'
+          : !p.resting ? '<div class="next-box">' + ICON_NEXT + '<span class="k">다음 할 일</span><span class="v">아직 정하지 않음</span></div>' : '') +
         '<div class="counts"><span>업무 ' + p.records + '</span><span>사진 ' + p.photos + '</span><span>증빙 ' + p.docs + '</span></div>' +
         '</button>';
     }).join('');
     if (idle.length) {
-      html += '<button class="text-btn muted" id="btn-toggle-idle">' + (state.showIdle ? '활동 없는 프로젝트 접기' : '활동 없는 프로젝트 ' + idle.length + '개 더 보기') + '</button>';
+      html += '<button class="text-btn muted" id="btn-toggle-idle">' + (state.showIdle ? '쉬는 중인 프로젝트 접기' : '쉬는 중인 프로젝트 ' + idle.length + '개 보기') + '</button>';
     }
     html += '</section>';
     state.home = d;
