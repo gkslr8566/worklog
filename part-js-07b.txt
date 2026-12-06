@@ -1,0 +1,478 @@
+  // ===== v11 새 디자인 확장 (흰색 · 일정 · 기록 · 세부 할 일) =====
+  // 기존 파일은 그대로 두고, 여기서 화면과 동작을 덧붙입니다. part-js-07 뒤(맨 바깥 자리)에 읽힙니다.
+  READ_FNS.ws_getSchedule = 1; READ_FNS.ws_getTimeline = 1;
+  REFRESH_FNS.ws_addSubtask = 1; REFRESH_FNS.ws_toggleSubtask = 1; REFRESH_FNS.ws_deleteSubtask = 1;
+  state.schedView = 'gantt'; state.schedule = null; state.logRange = 'week';
+  VIEW_SLOT['view-schedule'] = 'left'; VIEW_SLOT['view-log'] = 'left';
+  ICON_NEXT = ICON_NEXT.replace('#0B57D0', '#0062CC');
+
+  var NAV_ICONS = {
+    home: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
+    tasks: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/></svg>',
+    schedule: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+    log: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg>'
+  };
+  var NAV_LABELS = { home: '요약', tasks: '보드', schedule: '일정', log: '기록' };
+
+  function navHtml(active) {
+    return '<nav class="navbar"><div class="nav-pill">' + ['home', 'tasks', 'schedule', 'log'].map(function (k) {
+      return '<button' + (k === active ? ' class="active"' : '') + ' data-tab="' + k + '">' + NAV_ICONS[k] + NAV_LABELS[k] + '</button>';
+    }).join('') + '</div><button class="nav-new" data-action="new-task" aria-label="새 업무">' +
+      '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></button></nav>';
+  }
+
+  // 화면 뼈대 고치기: 탭바 · 제목 · 진행 중 칸 · 일정/기록 화면
+  (function patchDom() {
+    ['view-home', 'view-tasks'].forEach(function (id) {
+      var v = $(id);
+      v.querySelectorAll('.fab, .navbar').forEach(function (el) { el.remove(); });
+      v.insertAdjacentHTML('beforeend', navHtml(id === 'view-home' ? 'home' : 'tasks'));
+    });
+    var ht = document.querySelector('#view-home .page-title'); if (ht) ht.textContent = '요약';
+    var tt = document.querySelector('#view-tasks .page-title'); if (tt) tt.textContent = '보드';
+    var si = $('search-input'); if (si) si.placeholder = '제목·내용·결과·진행 기록 검색';
+    $('task-list').insertAdjacentHTML('beforebegin', '<div class="wip-bar" id="wip-bar" hidden></div>');
+    var after = $('view-tasks');
+    after.insertAdjacentHTML('afterend',
+      '<div class="view view-left" id="view-schedule"><div class="scroll">' +
+        '<header class="page-header column"><div class="page-sub">계획은 참고, 내 일은 그 위에</div>' +
+        '<div class="title-row"><h1 class="page-title">일정</h1><button class="pill-btn" id="btn-sched-today">오늘</button></div>' +
+        '<div class="seg" id="sched-seg" role="group" aria-label="일정 보기"><button class="on" data-sched-view="gantt" aria-pressed="true">기간표</button><button data-sched-view="phase" aria-pressed="false">단계</button></div>' +
+        '</header><div class="home-body" id="schedule-body"><div class="empty-state">불러오는 중...</div></div></div>' + navHtml('schedule') + '</div>' +
+      '<div class="view view-left" id="view-log"><div class="scroll">' +
+        '<header class="page-header column"><div class="page-sub">한 일을 날짜별로</div><h1 class="page-title">기록</h1>' +
+        '<div class="seg" id="log-seg" role="group" aria-label="기간"><button class="on" data-log-range="week" aria-pressed="true">이번 주</button><button data-log-range="month" aria-pressed="false">이번 달</button><button data-log-range="year" aria-pressed="false">올해</button></div>' +
+        '</header><div class="home-body" id="log-body"><div class="empty-state">불러오는 중...</div></div></div>' + navHtml('log') + '</div>');
+  })();
+
+  switchTab = function (tab) {
+    if (!confirmLeaveInput()) return;
+    state.tab = tab;
+    document.querySelectorAll('.navbar [data-tab]').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.tab === tab);
+    });
+    showView('view-' + tab);
+    if (!isSplit()) $('app').dataset.pane = 'left';
+    if (tab === 'home') loadHome();
+    else if (tab === 'schedule') loadSchedule();
+    else if (tab === 'log') loadLog();
+    else loadTasks();
+  };
+
+  refreshLists = function () {
+    lastRefresh = Date.now();
+    if (fresh.active) return;
+    loadHome();
+    if (state.tab === 'tasks' || isSplit()) loadTasks();
+    if (state.tab === 'schedule') loadSchedule();
+    if (state.tab === 'log') loadLog();
+  };
+
+  var renderHome0 = renderHome;
+  renderHome = function (d) {
+    renderHome0(d);
+    if (d && d.ring) $('home-body').insertAdjacentHTML('afterbegin', ringHtml(d.ring));
+  };
+
+  var renderStatusChips0 = renderStatusChips;
+  renderStatusChips = function (counts) {
+    renderStatusChips0(counts);
+    renderWipBar(counts);
+  };
+
+  var renderDetail0 = renderDetail;
+  renderDetail = function (rec) {
+    renderDetail0(rec);
+    var btn = $('btn-add-log');
+    var sec = btn && btn.closest('section');
+    if (sec) sec.insertAdjacentHTML('beforebegin', subtasksHtml(rec));
+  };
+
+  // ---------- 이번 주 링 (요약 맨 위) ----------
+  function ringHtml(r) {
+    if (!r) return '';
+    function arc(radius, frac, color, track) {
+      var c = 2 * Math.PI * radius;
+      var len = Math.max(0, Math.min(1, frac)) * c;
+      return '<circle cx="60" cy="60" r="' + radius + '" stroke="' + track + '"/>' +
+        (len > 0.5 ? '<circle cx="60" cy="60" r="' + radius + '" stroke="' + color + '" stroke-dasharray="' + len.toFixed(1) + ' ' + c.toFixed(1) + '"/>' : '');
+    }
+    var doneFrac = r.done / Math.max(r.done + r.wip, 1);
+    var wipFull = r.wip >= r.wipMax;
+    return '<section class="ring-card" aria-label="이번 주">' +
+      '<svg width="118" height="118" viewBox="0 0 120 120" role="img" aria-label="이번 주 완료 ' + r.done + '건, 진행 중 ' + r.wip + '/' + r.wipMax + ', 기록한 날 ' + r.loggedDays + '/' + r.workDays + '일">' +
+      '<g transform="rotate(-90 60 60)" fill="none" stroke-linecap="round" stroke-width="12">' +
+      arc(52, doneFrac, '#34A853', '#D9F2DF') + arc(38, r.wip / r.wipMax, '#1A73E8', '#DCE9FB') + arc(24, r.loggedDays / Math.max(r.workDays, 1), '#F08A00', '#FCE8D2') +
+      '</g></svg>' +
+      '<div class="ring-legend">' +
+      '<div><span class="k done">이번 주 완료</span><span class="v">' + r.done + '<small> 건</small></span></div>' +
+      '<div><span class="k doing">진행 중 칸</span><span class="v">' + r.wip + '<small> / ' + r.wipMax + (wipFull ? ' · 가득' : '') + '</small></span></div>' +
+      '<div><span class="k logged">기록한 날</span><span class="v">' + r.loggedDays + '<small> / ' + r.workDays + '일</small></span></div>' +
+      '</div></section>';
+  }
+
+  // ---------- 보드: 진행 중 칸 ----------
+  var WIP_MAX = 5;
+  function renderWipBar(counts) {
+    var bar = $('wip-bar');
+    if (!bar) return;
+    var n = (counts && counts[ST_DOING]) || 0;
+    if (state.filters.status !== ST_DOING) { bar.hidden = true; return; }
+    bar.hidden = false;
+    bar.className = 'wip-bar' + (n >= WIP_MAX ? ' full' : '');
+    bar.innerHTML = '<span class="k">진행 중 칸 ' + n + ' / ' + WIP_MAX + '</span><span class="v">' +
+      (n > WIP_MAX ? '칸을 넘었어요 · 하나 끝내거나 대기로 돌려요' : n === WIP_MAX ? '칸이 가득 찼어요 · 하나 끝내고 시작하기' : '여유 ' + (WIP_MAX - n) + '칸') + '</span>';
+  }
+
+  // ---------- 상세: 세부 할 일 ----------
+  function subtasksHtml(rec) {
+    var list = rec.subtasks || [];
+    var done = list.filter(function (t) { return t.done; }).length;
+    return '<section class="sub-card" aria-label="세부 할 일"><div class="section-head"><h2 class="section-title">세부 할 일</h2>' +
+      (list.length ? '<span class="section-side">' + done + ' / ' + list.length + '</span>' : '') + '</div>' +
+      list.map(function (t) {
+        return '<div class="sub-row' + (t.done ? ' done' : '') + '"><label><input type="checkbox" data-sub-toggle="' + esc(t.id) + '"' + (t.done ? ' checked' : '') + '>' +
+          '<span>' + esc(t.text) + '</span></label><button class="sub-del" data-sub-del="' + esc(t.id) + '" aria-label="세부 할 일 삭제">' + ICON_X + '</button></div>';
+      }).join('') +
+      '<div class="sub-add"><input type="text" id="sub-new" class="text-field" placeholder="세부 할 일 추가" aria-label="세부 할 일 추가">' +
+      '<button class="tonal-btn small" id="btn-sub-add">' + ICON_PLUS + '추가</button></div></section>';
+  }
+
+  function addSubtask() {
+    var input = $('sub-new');
+    var text = input ? input.value.trim() : '';
+    var rec = state.detail;
+    if (!text || !rec) { if (input) input.focus(); return; }
+    var btn = $('btn-sub-add');
+    if (btn) btn.disabled = true;
+    call('ws_addSubtask', { recordId: rec.id, text: text }, function () {
+      if (!fresh.active) reloadDetail();
+      setTimeout(function () { var i = $('sub-new'); if (i) i.focus(); }, 50);
+    }, function (err) { if (btn) btn.disabled = false; defaultError(err); });
+  }
+
+  function toggleSubtask(id, done) {
+    var rec = state.detail;
+    if (!rec) return;
+    (rec.subtasks || []).forEach(function (t) { if (t.id === id) t.done = done; });
+    renderDetail(rec);
+    call('ws_toggleSubtask', { subtaskId: id, done: done }, function () {
+      if (!fresh.active) reloadDetail();
+    }, function (err) { defaultError(err); reloadDetail(); });
+  }
+
+  function deleteSubtask(id) {
+    var rec = state.detail;
+    if (!rec || !window.confirm('이 세부 할 일을 지울까요?')) return;
+    rec.subtasks = (rec.subtasks || []).filter(function (t) { return t.id !== id; });
+    renderDetail(rec);
+    call('ws_deleteSubtask', { subtaskId: id }, function () {
+      if (!fresh.active) reloadDetail();
+    }, function (err) { defaultError(err); reloadDetail(); });
+  }
+
+  // ---------- 일정 ----------
+  var PROJ_COLORS = ['#5856D6', '#0B7285', '#C2410C', '#7C3AED', '#2563EB', '#B45309'];
+  var REST_COLOR = '#8E8E93';
+  var SCHED_MW = 44; // 한 달 너비
+
+  function loadSchedule() {
+    if (!state.schedule) {
+      var cached = cacheGet('schedule');
+      if (cached) renderSchedule(cached);
+    }
+    call('ws_getSchedule', undefined, function (d) {
+      cacheSet('schedule', d);
+      renderSchedule(d);
+    }, function (err) {
+      if (state.schedule) { defaultError(err); return; }
+      $('schedule-body').innerHTML = '<div class="error-card">' + esc(err && err.message ? err.message : '불러오지 못했어요.') + '</div>';
+    });
+  }
+
+  function dayNum(s) {
+    var p = String(s).split('-');
+    return Math.round(Date.UTC(+p[0], +p[1] - 1, +p[2]) / 86400000);
+  }
+  function md(s) { return s ? s.slice(5).replace('-', '.') : ''; }
+  function wd(s) { var p = s.split('-'); return ['일', '월', '화', '수', '목', '금', '토'][new Date(+p[0], +p[1] - 1, +p[2]).getDay()]; }
+  function phaseLabel(name) { return String(name).replace(/^\d+\.\s*/, ''); }
+
+  function projColor(p, i) { return p.status === '진행중' ? PROJ_COLORS[i % PROJ_COLORS.length] : REST_COLOR; }
+
+  function renderSchedule(d) {
+    state.schedule = d;
+    document.querySelectorAll('#sched-seg [data-sched-view]').forEach(function (b) {
+      var on = b.dataset.schedView === state.schedView;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    var html = state.schedView === 'phase' ? schedPhaseHtml(d) : schedGanttHtml(d);
+    html += schedListsHtml(d);
+    $('schedule-body').innerHTML = html;
+    if (state.schedView === 'gantt') scrollGanttToToday();
+  }
+
+  function schedRange(d) {
+    var t = dayNum(d.today);
+    var lo = t - 62, hi = t + 150;
+    d.projects.forEach(function (p) {
+      p.phases.forEach(function (ph) { lo = Math.min(lo, dayNum(ph.start)); hi = Math.max(hi, dayNum(ph.end)); });
+    });
+    lo = Math.max(lo, t - 190);
+    hi = Math.min(hi, t + 400);
+    var a = new Date(lo * 86400000), b = new Date(hi * 86400000);
+    var months = [];
+    var y = a.getUTCFullYear(), m = a.getUTCMonth();
+    while (y < b.getUTCFullYear() || (y === b.getUTCFullYear() && m <= b.getUTCMonth())) {
+      months.push({ y: y, m: m });
+      m++; if (m > 11) { m = 0; y++; }
+    }
+    var start = Math.round(Date.UTC(months[0].y, months[0].m, 1) / 86400000);
+    return { start: start, months: months, width: months.length * SCHED_MW };
+  }
+
+  function schedX(rg, dateStr) {
+    return Math.max(0, Math.min(rg.width, (dayNum(dateStr) - rg.start) / 30.44 * SCHED_MW));
+  }
+
+  function schedGanttHtml(d) {
+    var rg = schedRange(d);
+    var todayX = schedX(rg, d.today);
+    var head = rg.months.map(function (mo, i) {
+      var first = i === 0 || mo.m === 0;
+      return '<span class="g-month' + (mo.m === 0 ? ' year' : '') + '" style="left:' + (i * SCHED_MW) + 'px">' + (first ? String(mo.y).slice(2) + '.' : '') + (mo.m + 1) + '월</span>';
+    }).join('');
+    var grid = rg.months.map(function (mo, i) { return '<span class="g-line" style="left:' + (i * SCHED_MW) + 'px"></span>'; }).join('');
+    var rows = '';
+    if (!d.projects.length) return '<div class="empty-card">진행중이거나 쉬는 중인 프로젝트가 없어요.</div>';
+    d.projects.forEach(function (p, i) {
+      var color = projColor(p, i);
+      rows += '<div class="g-row head"><div class="g-name"><span class="dot" style="background:' + color + '"></span><b>' + esc(shortProject(p.name)) + '</b><small>' + esc(p.status) + '</small></div><div class="g-lane"></div></div>';
+      if (p.phases.length) {
+        // 기간이 겹치는 단계는 줄을 나눠 그립니다.
+        var lanes = [];
+        p.phases.slice().sort(function (a, b) { return a.start < b.start ? -1 : 1; }).forEach(function (ph) {
+          var lane = null;
+          for (var k = 0; k < lanes.length; k++) { if (lanes[k].end < ph.start) { lane = lanes[k]; break; } }
+          if (!lane) { lane = { end: '', items: [] }; lanes.push(lane); }
+          lane.items.push(ph);
+          lane.end = ph.end;
+        });
+        lanes.forEach(function (lane, k) {
+          rows += '<div class="g-row plan"><div class="g-name sub">' + (k === 0 ? '계획' : '') + '</div><div class="g-lane">' + lane.items.map(function (ph) {
+            var x0 = schedX(rg, ph.start), x1 = schedX(rg, ph.end), w = Math.max(6, x1 - x0);
+            var title = esc(ph.name + ' ' + md(ph.start) + '~' + md(ph.end));
+            if (w < 40) {
+              return '<span class="g-plan" style="left:' + x0.toFixed(1) + 'px;width:' + w.toFixed(1) + 'px" title="' + title + '"></span>' +
+                '<span class="g-plan-out" style="left:' + (x0 + w + 4).toFixed(1) + 'px">' + esc(phaseLabel(ph.name)) + ' ' + md(ph.start) + '</span>';
+            }
+            return '<span class="g-plan" style="left:' + x0.toFixed(1) + 'px;width:' + w.toFixed(1) + 'px" title="' + title + '">' + esc(phaseLabel(ph.name)) + '</span>';
+          }).join('') + '</div></div>';
+        });
+      }
+      var labeled = false;
+      var marks = p.events.map(function (e) {
+        var x = schedX(rg, e.date);
+        var label = '';
+        if (!e.done && !labeled && dayNum(e.date) >= dayNum(d.today) - 7) { labeled = true; label = '<span class="g-label" style="left:' + x.toFixed(1) + 'px">' + esc(e.title) + ' ' + md(e.date) + '</span>'; }
+        return '<button class="g-evt' + (e.done ? ' done' : '') + '" style="left:' + x.toFixed(1) + 'px" data-open="' + esc(e.id) + '" aria-label="' + esc(e.title + ' ' + md(e.date) + (e.done ? ' 완료' : ' 예정')) + '">' +
+          (e.done ? ICON_CHECK : '') + '</button>' + label;
+      }).join('');
+      rows += '<div class="g-row"><div class="g-name sub">내 일</div><div class="g-lane">' + marks +
+        (!p.events.length ? '<span class="g-empty">' + esc(p.next ? '날짜 없는 일: ' + p.next : '날짜 있는 일 없음') + '</span>' : '') + '</div></div>';
+    });
+    return '<section class="gantt" aria-label="기간표"><div class="g-scroll" id="g-scroll"><div class="g-inner" style="width:' + (rg.width + 104) + 'px">' +
+      '<div class="g-row g-head"><div class="g-name"></div><div class="g-lane">' + head + '</div></div>' +
+      '<div class="g-body"><div class="g-grid" aria-hidden="true" style="width:' + rg.width + 'px">' + grid + '<span class="g-today" style="left:' + todayX.toFixed(1) + 'px"></span></div>' + rows + '</div>' +
+      '</div></div></section>' +
+      '<div class="legend"><span><i class="lg-plan"></i>마스터 스케줄 계획 (참고)</span><span><i class="lg-todo"></i>내 일 · 예정</span><span><i class="lg-done"></i>내 일 · 완료</span></div>';
+  }
+
+  function scrollGanttToToday() {
+    var el = $('g-scroll');
+    var d = state.schedule;
+    if (!el || !d) return;
+    var rg = schedRange(d);
+    el.scrollLeft = Math.max(0, schedX(rg, d.today) - SCHED_MW * 1.2);
+  }
+
+  function shortProject(name) {
+    return String(name).replace(/ 프로젝트$/, '').replace(/^2026 /, '');
+  }
+
+  // 일(예정·완료)이 어느 단계 기간에 들어가는지: 들어가는 단계 중 기간이 가장 짧은 단계
+  function phaseOf(phases, date) {
+    var n = dayNum(date), best = -1, bestLen = Infinity;
+    phases.forEach(function (ph, i) {
+      var a = dayNum(ph.start), b = dayNum(ph.end);
+      if (n >= a && n <= b && b - a < bestLen) { best = i; bestLen = b - a; }
+    });
+    return best;
+  }
+
+  function evtChip(e) {
+    if (e.done) {
+      return '<button class="ph-evt done" data-open="' + esc(e.id) + '"><span class="ic">' + ICON_CHECK + '</span><span class="t"><b>' + esc(e.title) + '</b> <small>' + md(e.date) + '</small>' +
+        (e.result ? '<em>' + esc(e.result) + '</em>' : '') + '</span></button>';
+    }
+    return '<button class="ph-evt todo" data-open="' + esc(e.id) + '"><span class="ic"></span><span class="t"><b>' + esc(e.title) + '</b> <small>' + md(e.date) + ' 예정</small></span></button>';
+  }
+
+  function schedPhaseHtml(d) {
+    var t = dayNum(d.today);
+    return d.projects.map(function (p, i) {
+      var color = projColor(p, i);
+      var st = '<span class="badge ' + (p.status === '진행중' ? 'active' : 'idle') + '">' + esc(p.status) + '</span>';
+      if (!p.phases.length) {
+        var nextEvt = p.events.filter(function (e) { return !e.done && dayNum(e.date) >= t - 7; })[0];
+        return '<section class="ph-card short"><div class="ph-top"><span class="ph-name"><span class="dot" style="background:' + color + '"></span>' + esc(p.name) + '</span>' + st + '</div>' +
+          '<div class="ph-line">마스터 스케줄 없음 · 다음: ' + esc(nextEvt ? nextEvt.title + ' ' + md(nextEvt.date) : (p.next || '정하지 않음')) + '</div></section>';
+      }
+      var buckets = p.phases.map(function () { return []; });
+      var outside = [];
+      p.events.forEach(function (e) {
+        var k = phaseOf(p.phases, e.date);
+        if (k >= 0) buckets[k].push(e); else outside.push(e);
+      });
+      var steps = p.phases.map(function (ph, k) {
+        var evs = buckets[k].slice(-4);
+        var more = buckets[k].length - evs.length;
+        var tag = ph.state === 'past' ? '<span class="pill">계획 끝남</span>' : ph.state === 'now' ? '<span class="pill plan">계획 진행 기간</span>' : '<span class="pill">예정</span>';
+        return '<div class="ph-step ' + ph.state + (k === p.phases.length - 1 ? ' last' : '') + '"><span class="ph-dot"></span><div class="ph-body">' +
+          '<div class="ph-row"><span class="ph-title">' + esc(ph.name) + '</span>' + tag + '</div>' +
+          '<div class="ph-date">' + md(ph.start) + ' ~ ' + (ph.end.slice(0, 4) !== d.today.slice(0, 4) ? ph.end.slice(2, 4) + '.' : '') + md(ph.end) + ' · 작업 ' + ph.tasks.length + '</div>' +
+          (more > 0 ? '<div class="ph-more">이전 ' + more + '건 더 있음</div>' : '') +
+          evs.map(evtChip).join('') + '</div></div>';
+      }).join('');
+      return '<section class="ph-card"><div class="ph-top"><span class="ph-name"><span class="dot" style="background:' + color + '"></span>' + esc(p.name) + '</span>' + st + '</div>' +
+        '<div class="ph-line">단계·날짜는 마스터 스케줄(참고) · 칸 안은 내 업무</div><div class="ph-steps">' + steps + '</div>' +
+        (outside.length ? '<div class="ph-line">단계 밖 · ' + outside.length + '건</div>' + outside.slice(-3).map(evtChip).join('') : '') + '</section>';
+    }).join('');
+  }
+
+  function schedListsHtml(d) {
+    var t = dayNum(d.today);
+    var up = [], recent = [];
+    d.projects.forEach(function (p) {
+      p.events.forEach(function (e) {
+        var n = dayNum(e.date);
+        if (!e.done && n <= t + 14) up.push({ e: e, p: p });
+        if (e.done && n >= t - 14) recent.push({ e: e, p: p });
+      });
+    });
+    up.sort(function (a, b) { return a.e.date < b.e.date ? -1 : 1; });
+    recent.sort(function (a, b) { return a.e.date < b.e.date ? 1 : -1; });
+    var html = '<section class="section"><div class="section-head"><h2 class="section-title">다가오는 내 일</h2><span class="section-side">2주</span></div>';
+    html += up.length ? '<div class="list-card">' + up.map(function (x) {
+      var late = dayNum(x.e.date) < t;
+      return '<button class="list-row" data-open="' + esc(x.e.id) + '"><span class="date-box' + (late ? ' late' : '') + '"><b>' + x.e.date.slice(8).replace(/^0/, '') + '</b><small>' + wd(x.e.date) + '</small></span>' +
+        '<div class="main"><div class="t">' + esc(x.e.title) + '</div><div class="s">' + esc(shortProject(x.p.name)) + '</div></div>' +
+        '<span class="pill' + (late ? ' urgent' : ' todo') + '">' + (late ? '지남' : '예정') + '</span></button>';
+    }).join('') + '</div>' : '<div class="empty-card">2주 안에 날짜가 잡힌 일이 없어요. 업무에 마감일(예정일)을 넣으면 여기에 나와요.</div>';
+    html += '</section>';
+    if (recent.length) {
+      html += '<section class="section"><div class="section-head"><h2 class="section-title">최근 결과</h2><button class="link-btn" data-tab="log">기록 탭</button></div><div class="list-card">' +
+        recent.slice(0, 5).map(function (x) {
+          return '<button class="list-row" data-open="' + esc(x.e.id) + '"><span class="round-icon done">' + ICON_CHECK + '</span><div class="main"><div class="t">' + esc(x.e.title) + '</div>' +
+            '<div class="s">' + esc(shortProject(x.p.name)) + ' · ' + md(x.e.date) + '</div>' + (x.e.result ? '<div class="r">결과 · ' + esc(x.e.result) + '</div>' : '') + '</div></button>';
+        }).join('') + '</div></section>';
+    }
+    return html;
+  }
+
+  // ---------- 기록 ----------
+  function logRange(kind) {
+    var now = new Date();
+    if (kind === 'month') return { from: dateStr(new Date(now.getFullYear(), now.getMonth(), 1)), to: todayStr(), label: '이번 달' };
+    if (kind === 'year') return { from: now.getFullYear() + '-01-01', to: todayStr(), label: '올해' };
+    var monday = new Date(now);
+    monday.setDate(now.getDate() - (now.getDay() === 0 ? 6 : now.getDay() - 1));
+    return { from: dateStr(monday), to: todayStr(), label: '이번 주' };
+  }
+
+  function loadLog() {
+    var r = logRange(state.logRange);
+    var key = state.logRange + '|' + r.from;
+    var cached = cacheMapGet('timeline', key);
+    if (cached) renderLog(cached, r);
+    else $('log-body').innerHTML = '<div class="empty-state">불러오는 중...</div>';
+    call('ws_getTimeline', { from: r.from, to: r.to }, function (d) {
+      cacheMapSet('timeline', key, d, 4);
+      if (logRange(state.logRange).from === r.from) renderLog(d, r);
+    });
+  }
+
+  var KIND_CLASS = { '완료': 'st-완료', '메모': 'memo', '등록': 'st-할일', '대기': 'st-대기', '진행 중': 'st-진행중', '할 일': 'st-할일' };
+
+  function renderLog(d, r) {
+    document.querySelectorAll('#log-seg [data-log-range]').forEach(function (b) {
+      var on = b.dataset.logRange === state.logRange;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    var html = '<section class="section"><div class="section-head"><h2 class="section-title">' + r.label + ' 성과</h2><span class="section-side">완료 ' + d.perf.length + '건</span></div>';
+    html += d.perf.length ? '<div class="list-card">' + d.perf.slice(0, 30).map(function (p) {
+      return '<button class="list-row" data-open="' + esc(p.id) + '"><span class="round-icon done">' + ICON_CHECK + '</span><div class="main"><div class="t">' + esc(p.title) + '</div>' +
+        '<div class="s">' + esc(shortProject(p.project)) + ' · ' + esc(p.done) + '</div>' +
+        (p.result ? '<div class="r">결과 · ' + esc(p.result) + '</div>' : '<div class="r none">결과를 남겨 주세요</div>') + '</div></button>';
+    }).join('') + '</div>' : '<div class="empty-card">' + r.label + ' 완료한 업무가 아직 없어요.</div>';
+    html += '<div class="field-hint" style="padding:0 4px">완료한 업무의 결과만 모았어요 · 인사평가 때 그대로 써요</div></section>';
+    if (!d.days.length) {
+      html += '<div class="empty-card">' + r.label + ' 남긴 기록이 없어요.</div>';
+    }
+    html += d.days.map(function (day) {
+      return '<section class="day-card"><div class="section-head"><h2 class="section-title">' + esc(day.label) + '</h2><span class="section-side">' + day.items.length + '건</span></div>' +
+        day.items.map(function (it) {
+          return '<button class="day-row" data-open="' + esc(it.id) + '"><span class="tm">' + esc(it.time) + '</span><span class="main">' +
+            '<span class="meta"><span class="badge ' + (KIND_CLASS[it.kind] || '') + '">' + esc(it.kind) + '</span><span class="p">' + esc(shortProject(it.project)) + '</span></span>' +
+            '<span class="t">' + esc(it.title) + '</span>' + (it.text ? '<span class="x">' + esc(it.text) + '</span>' : '') + '</span></button>';
+        }).join('') + '</section>';
+    }).join('');
+    $('log-body').innerHTML = html;
+  }
+
+  function wireNewViews() {
+    $('schedule-body').addEventListener('click', function (e) {
+      var open = e.target.closest('[data-open]');
+      if (open) openDetail(open.dataset.open);
+    });
+    $('sched-seg').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-sched-view]');
+      if (!b) return;
+      state.schedView = b.dataset.schedView;
+      if (state.schedule) renderSchedule(state.schedule);
+    });
+    $('btn-sched-today').addEventListener('click', function () {
+      if (state.schedView !== 'gantt') { state.schedView = 'gantt'; if (state.schedule) renderSchedule(state.schedule); }
+      scrollGanttToToday();
+      var sc = document.querySelector('#view-schedule .scroll');
+      if (sc) sc.scrollTop = 0;
+    });
+    $('log-body').addEventListener('click', function (e) {
+      var open = e.target.closest('[data-open]');
+      if (open) openDetail(open.dataset.open);
+    });
+    $('log-seg').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-log-range]');
+      if (!b) return;
+      state.logRange = b.dataset.logRange;
+      loadLog();
+    });
+    // 세부 할 일
+    $('detail-content').addEventListener('change', function (e) {
+      var cb = e.target.closest('[data-sub-toggle]');
+      if (cb) toggleSubtask(cb.dataset.subToggle, cb.checked);
+    });
+    $('detail-content').addEventListener('click', function (e) {
+      if (e.target.closest('#btn-sub-add')) { addSubtask(); return; }
+      var del = e.target.closest('[data-sub-del]');
+      if (del) deleteSubtask(del.dataset.subDel);
+    });
+    $('detail-content').addEventListener('keydown', function (e) {
+      if (e.target.id === 'sub-new' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addSubtask(); }
+    });
+  }
+
+
+  wireNewViews();
