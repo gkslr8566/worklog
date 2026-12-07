@@ -1,0 +1,11 @@
+  /* ===== 회의록 탭 (2026-12) ===== */
+  #view-meetings .scroll{padding-bottom:140px;}
+  .navbar .nav-pill button{padding:6px 8px;min-width:48px;}
+  @media (max-width:380px){ .navbar .nav-pill button{padding:6px 5px;min-width:44px;font-size:10.5px;} }
+  .pill-btn{display:inline-flex;align-items:center;gap:4px;}
+  .pill-btn svg{width:18px;height:18px;}
+  .mt-row{align-items:flex-start;}
+  .mt-row .date-box{margin-top:2px;}
+  .mt-topics{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:6px;}
+  .mt-topics span{font-size:12px;font-weight:500;color:var(--on-surface-variant);background:var(--surface-container);border-radius:8px;padding:3px 8px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .mt-topics span.more{background:none;padding:3px 2px;}
