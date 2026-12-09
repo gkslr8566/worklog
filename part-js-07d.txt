@@ -1,0 +1,47 @@
+  // ===== 진행 기록에 사진 이어 붙이기 (2026-12) =====
+  // 진행 기록 '수정' 화면에서도 사진·동영상·증빙을 고를 수 있게 하고, 저장하면 그 진행 기록에 붙입니다.
+  var openLogSheet07c = openLogSheet;
+  openLogSheet = function (mode, entry) {
+    openLogSheet07c(mode, entry);
+    $('log-media-field').hidden = false;
+    var hint = $('log-media-hint');
+    if (!hint) {
+      $('log-media-field').insertAdjacentHTML('afterbegin', '<div class="field-hint" id="log-media-hint"></div>');
+      hint = $('log-media-hint');
+    }
+    hint.hidden = mode !== 'edit';
+    hint.textContent = '사진·파일을 고르면 이 진행 기록에 이어서 붙어요.';
+  };
+
+  var saveLog07c = saveLog;
+  saveLog = function () {
+    var log = state.log;
+    if (!log || log.mode !== 'edit' || (!log.media.length && !log.docs.length)) { saveLog07c(); return; }
+    if (state.isSaving) return;
+    var rec = state.detail;
+    var text = $('log-text').value.trim();
+    var note = $('log-note').value.trim();
+    if (!text) { showToast('내용을 입력해주세요.'); return; }
+    var btn = $('btn-log-save');
+    var done = function () { state.isSaving = false; btn.disabled = false; btn.textContent = '저장'; };
+    state.isSaving = true;
+    btn.disabled = true;
+    btn.textContent = '저장 중...';
+    var photos = photoPayload(log.media);
+    call('ws_updateLog', { logId: log.logId, text: text, note: note, photos: photos }, function (res) {
+      // 예전 서버는 사진을 받지 않고 그냥 넘어갑니다. 그때는 사진이 저장되지 않았다고 알려 줍니다.
+      var oldServer = photos.length > 0 && (!res || res.photoCount === undefined);
+      closeSheet('log');
+      uploadFiles(rec.id, log.logId, uploadItems(log.media, log.docs), function (up) {
+        done();
+        if (oldServer) {
+          showToast('서버가 아직 예전 버전이라 사진 ' + photos.length + '장은 저장되지 않았어요. 서버를 다시 배포한 뒤 한 번 더 추가해 주세요.', 9000);
+        } else {
+          showSaveResult(savedMessage(res && res.photoCount ? '진행 기록에 사진 ' + res.photoCount + '장을 붙였어요.' : '진행 기록을 수정했어요.', res), up);
+        }
+        reloadDetail();
+        refreshLists();
+      });
+    }, function (err) { done(); defaultError(err); });
+  };
+
