@@ -1,0 +1,146 @@
+  // ===== 글 강조: 형광펜(노랑·빨강·초록) · 밑줄 · 굵게 (2026-12) =====
+  // 시트에는 글자 표시로 저장하고, 앱 화면에서만 색·밑줄·굵게로 보여 줍니다.
+  //   ==중요==  노랑 형광펜      !!주의!!  빨강 형광펜      ++완료++  초록 형광펜
+  //   __밑줄__  밑줄            **굵게**  굵은 글씨
+  var RT_MARKS = [
+    { mark: '==', cls: 'hl-y', label: '중요', title: '노랑 형광펜 (중요)' },
+    { mark: '!!', cls: 'hl-r', label: '주의', title: '빨강 형광펜 (주의)' },
+    { mark: '++', cls: 'hl-g', label: '완료', title: '초록 형광펜 (완료)' },
+    { mark: '__', cls: 'rt-u', label: '밑줄', title: '밑줄' },
+    { mark: '**', cls: 'rt-b', label: '굵게', title: '굵게' }
+  ];
+  var RT_CLASS = {};
+  RT_MARKS.forEach(function (m) { RT_CLASS[m.mark] = m.cls; });
+  // 같은 줄 안에서, 표시 바로 안쪽이 빈칸이 아닌 경우만 강조로 봅니다. (예: "확인!! 내일" 같은 글은 그대로 둠)
+  var RT_RE = /(==|!!|\+\+|__|\*\*)(?=\S)([^\n]*?\S)\1/;
+  var RT_TEST = /(==|!!|\+\+|__|\*\*)\S/;
+  var RT_SKIP = { TEXTAREA: 1, INPUT: 1, SCRIPT: 1, STYLE: 1, SELECT: 1, OPTION: 1 };
+
+  function rtFragment(text) {
+    var frag = document.createDocumentFragment();
+    var rest = text;
+    var m;
+    while ((m = RT_RE.exec(rest))) {
+      if (m.index > 0) frag.appendChild(document.createTextNode(rest.slice(0, m.index)));
+      var span = document.createElement('span');
+      span.className = RT_CLASS[m[1]];
+      span.appendChild(rtFragment(m[2])); // 굵게 안의 형광펜처럼 겹친 표시도 처리
+      frag.appendChild(span);
+      rest = rest.slice(m.index + m[0].length);
+    }
+    if (rest) frag.appendChild(document.createTextNode(rest));
+    return frag;
+  }
+
+  function rtProcess(root) {
+    if (!root) return;
+    if (root.nodeType === 3) {
+      var p = root.parentNode;
+      if (!p || RT_SKIP[p.nodeName] || p.isContentEditable) return;
+      var t = root.nodeValue;
+      if (!t || !RT_TEST.test(t) || !RT_RE.test(t)) return;
+      p.replaceChild(rtFragment(t), root);
+      return;
+    }
+    if (root.nodeType !== 1 && root.nodeType !== 11) return;
+    if (root.nodeType === 1 && (RT_SKIP[root.nodeName] || root.isContentEditable)) return;
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    var nodes = [], n;
+    while ((n = walker.nextNode())) {
+      if (RT_TEST.test(n.nodeValue)) nodes.push(n);
+    }
+    nodes.forEach(rtProcess);
+  }
+
+  (function watchRich() {
+    var app = $('app') || document.body;
+    rtProcess(app);
+    new MutationObserver(function (list) {
+      list.forEach(function (rec) {
+        if (rec.type === 'characterData') { rtProcess(rec.target); return; }
+        for (var i = 0; i < rec.addedNodes.length; i++) rtProcess(rec.addedNodes[i]);
+      });
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  })();
+
+  // ---------- 입력 칸 아래 강조 버튼 ----------
+  var RT_FIELDS = ['input-detail', 'input-note', 'input-result', 'log-text', 'log-note', 'complete-result'];
+  var rtSel = {}; // 칸마다 마지막으로 고른 범위 (버튼을 눌러 선택이 풀려도 기억)
+
+  function rtBarHtml(id) {
+    return '<div class="rt-bar" data-rt-for="' + id + '" role="toolbar" aria-label="글 강조">' +
+      RT_MARKS.map(function (m) {
+        return '<button type="button" class="rt-btn ' + m.cls + '-btn" data-rt-mark="' + m.mark + '" title="' + m.title + '" aria-label="' + m.title + '">' +
+          '<span class="' + m.cls + '">' + m.label + '</span></button>';
+      }).join('') + '</div>';
+  }
+
+  function rtApply(id, mark) {
+    var ta = $(id);
+    if (!ta) return;
+    var v = ta.value;
+    var sel = rtSel[id] || { s: ta.selectionStart, e: ta.selectionEnd };
+    var s = Math.max(0, Math.min(sel.s, v.length)), e = Math.max(s, Math.min(sel.e, v.length));
+    var L = mark.length;
+    var picked = v.slice(s, e);
+    var ns, ne;
+    if (picked.length >= 2 * L && picked.slice(0, L) === mark && picked.slice(-L) === mark) {
+      // 이미 같은 표시로 감싼 부분을 골랐으면 표시를 뺨니다.
+      v = v.slice(0, s) + picked.slice(L, -L) + v.slice(e);
+      ns = s; ne = e - 2 * L;
+    } else if (s >= L && v.slice(s - L, s) === mark && v.slice(e, e + L) === mark && e > s) {
+      v = v.slice(0, s - L) + picked + v.slice(e + L);
+      ns = s - L; ne = e - L;
+    } else {
+      // 앞뒤 빈칸은 표시 밖에 둡니다.
+      var lead = picked.match(/^\s*/)[0].length, trail = picked.match(/\s*$/)[0].length;
+      var core = picked.slice(lead, picked.length - trail);
+      if (!core) {
+        v = v.slice(0, s) + mark + mark + v.slice(e);
+        ns = ne = s + L;
+      } else {
+        // 여러 줄을 골랐으면 줄마다 감쌉니다. (표시는 한 줄 안에서만 보이므로)
+        var wrapped = core.split('\n').map(function (line) {
+          var a = line.match(/^\s*/)[0], b = line.match(/\s*$/)[0], c = line.trim();
+          return c ? a + mark + c + mark + b : line;
+        }).join('\n');
+        v = v.slice(0, s + lead) + wrapped + v.slice(e - trail);
+        ns = s + lead; ne = ns + wrapped.length;
+      }
+    }
+    ta.value = v;
+    ta.focus();
+    try { ta.setSelectionRange(ns, ne); } catch (err) {}
+    rtSel[id] = { s: ns, e: ne };
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  (function wireRichBars() {
+    RT_FIELDS.forEach(function (id) {
+      var ta = $(id);
+      if (!ta) return;
+      ta.insertAdjacentHTML('afterend', rtBarHtml(id));
+      var remember = function () { rtSel[id] = { s: ta.selectionStart, e: ta.selectionEnd }; };
+      ['select', 'keyup', 'mouseup', 'touchend', 'input', 'blur'].forEach(function (ev) { ta.addEventListener(ev, remember); });
+      ta.addEventListener('focus', function () { setTimeout(remember, 0); });
+    });
+    document.addEventListener('selectionchange', function () {
+      var a = document.activeElement;
+      if (a && a.tagName === 'TEXTAREA' && RT_FIELDS.indexOf(a.id) !== -1) rtSel[a.id] = { s: a.selectionStart, e: a.selectionEnd };
+    });
+    var keep = function (e) { if (e.target.closest('.rt-btn')) e.preventDefault(); }; // 버튼을 눌러도 선택·키보드가 유지되게
+    document.addEventListener('mousedown', keep, true);
+    document.addEventListener('touchstart', function (e) {
+      var b = e.target.closest('.rt-btn');
+      if (!b) return;
+      e.preventDefault();
+      rtApply(b.parentNode.dataset.rtFor, b.dataset.rtMark);
+    }, { capture: true, passive: false });
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest('.rt-btn');
+      if (!b) return;
+      e.preventDefault();
+      rtApply(b.parentNode.dataset.rtFor, b.dataset.rtMark);
+    });
+  })();
+

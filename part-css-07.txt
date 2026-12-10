@@ -1,0 +1,10 @@
+  /* ===== 글 강조: 형광펜 · 밑줄 · 굵게 (2026-12) ===== */
+  .hl-y{background:linear-gradient(transparent 35%, #FFE066 35%);border-radius:2px;}
+  .hl-r{background:linear-gradient(transparent 35%, #FFB4B4 35%);border-radius:2px;}
+  .hl-g{background:linear-gradient(transparent 35%, #B8EBC3 35%);border-radius:2px;}
+  .rt-u{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px;}
+  .rt-b{font-weight:700;}
+  .rt-bar{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}
+  .rt-btn{height:32px;padding:0 10px;border:none;border-radius:16px;background:var(--surface);color:var(--on-surface);font-size:13px;font-weight:500;cursor:pointer;box-shadow:0 0 0 1px var(--line) inset;-webkit-user-select:none;user-select:none;touch-action:manipulation;}
+  .rt-btn:active{background:var(--surface-high);}
+  .rt-btn span{padding:0 2px;}
